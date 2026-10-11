@@ -1,0 +1,704 @@
+(() => {
+  'use strict';
+
+  const DEFAULT_URL = 'https://www.gutenberg.org/files/77416/77416-h/77416-h.htm';
+  const STORAGE = {
+    settings: 'folio-settings-v1',
+    library: 'folio-library-v1',
+    bookmarks: 'folio-bookmarks-v1',
+    positions: 'folio-positions-v1'
+  };
+  const defaults = {
+    theme: 'paper', font: 'serif', fontSize: 19, lineHeight: 1.85,
+    textWidth: 680, textAlign: 'left', paragraphSpacing: '1.2',
+    focusMode: false, dropCap: true
+  };
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const safeParse = (key, fallback) => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_) { return fallback; }
+  };
+  const save = (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* private browsing or quota; the reader still works */ }
+  };
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const safeId = (value) => String(value || '').replace(/[^a-zA-Z0-9_-]/g, '-');
+  const formatNumber = (value) => new Intl.NumberFormat().format(value || 0);
+  const titleCase = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+
+  let settings = { ...defaults, ...safeParse(STORAGE.settings, {}) };
+  let book = null;
+  let isLoading = false;
+  let currentBlockId = '';
+  let currentBlockIndex = 0;
+  let currentSection = '';
+  let scrollRaf = 0;
+  let lastPositionWrite = 0;
+  let activeModal = null;
+  let pendingSearch = '';
+  let showOnlySaved = false;
+
+  const modalBackdrop = $('#modalBackdrop');
+  const modalMap = {
+    settings: $('#settingsModal'),
+    search: $('#searchModal'),
+    contents: $('#contentsModal'),
+    library: $('#libraryModal'),
+    bookmarks: $('#bookmarksModal')
+  };
+
+  function getLibrary() { return safeParse(STORAGE.library, []); }
+  function getBookmarks() { return safeParse(STORAGE.bookmarks, []); }
+  function getPositions() { return safeParse(STORAGE.positions, {}); }
+
+  function applySettings() {
+    document.body.dataset.theme = settings.theme;
+    document.body.classList.toggle('font-sans', settings.font === 'sans');
+    document.body.classList.toggle('font-dyslexic', settings.font === 'dyslexic');
+    document.body.classList.toggle('focus-mode', Boolean(settings.focusMode));
+    const reader = $('#readingContent');
+    reader.style.setProperty('--reader-size', `${settings.fontSize}px`);
+    reader.style.setProperty('--reader-leading', `${settings.lineHeight}`);
+    reader.style.setProperty('--reader-width', `${settings.textWidth}px`);
+    reader.style.setProperty('--reader-align', settings.textAlign);
+    reader.style.setProperty('--reader-spacing', settings.paragraphSpacing);
+    reader.classList.toggle('drop-cap-enabled', Boolean(settings.dropCap));
+
+    $$('#themeOptions [data-theme-choice]').forEach(button => {
+      const selected = button.dataset.themeChoice === settings.theme;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+    $$('#fontOptions [data-font]').forEach(button => {
+      const selected = button.dataset.font === settings.font;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+    $('#fontSize').value = settings.fontSize;
+    $('#fontSizeOutput').textContent = `${settings.fontSize} px`;
+    $('#lineHeight').value = settings.lineHeight;
+    $('#lineHeightOutput').textContent = `${Number(settings.lineHeight).toFixed(2)}×`;
+    $('#textWidth').value = settings.textWidth;
+    $('#textWidthOutput').textContent = `${settings.textWidth} px`;
+    $('#textAlign').value = settings.textAlign;
+    $('#paragraphSpacing').value = settings.paragraphSpacing;
+    $('#focusMode').checked = Boolean(settings.focusMode);
+    $('#dropCap').checked = Boolean(settings.dropCap);
+  }
+
+  function updateSetting(key, value) {
+    settings[key] = value;
+    save(STORAGE.settings, settings);
+    applySettings();
+  }
+
+  function openModal(name) {
+    closeModal(false);
+    const modal = modalMap[name];
+    if (!modal) return;
+    activeModal = name;
+    modalBackdrop.hidden = false;
+    modal.hidden = false;
+    document.body.classList.add('modal-open');
+    if (name === 'library') renderLibrary();
+    if (name === 'bookmarks') renderBookmarks();
+    if (name === 'contents') renderToc($('#modalToc'), true);
+    if (name === 'search') {
+      renderSearchResults(pendingSearch);
+      window.setTimeout(() => $('#searchInput').focus(), 40);
+    }
+    const focusable = $('button, input, select, [tabindex]:not([tabindex="-1"])', modal);
+    if (focusable) window.setTimeout(() => focusable.focus({ preventScroll: true }), 30);
+  }
+
+  function closeModal(restoreFocus = true) {
+    if (activeModal && modalMap[activeModal]) modalMap[activeModal].hidden = true;
+    activeModal = null;
+    modalBackdrop.hidden = true;
+    document.body.classList.remove('modal-open');
+    if (restoreFocus) {
+      const focusTarget = $('#settingsOpen');
+      if (focusTarget) focusTarget.focus({ preventScroll: true });
+    }
+  }
+
+  function toast(message, icon = true) {
+    const node = document.createElement('div');
+    node.className = 'toast';
+    node.innerHTML = `${icon ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>' : ''}<span>${escapeHtml(message)}</span>`;
+    $('#toastRegion').appendChild(node);
+    window.setTimeout(() => {
+      node.style.opacity = '0';
+      node.style.transform = 'translateY(5px)';
+      window.setTimeout(() => node.remove(), 180);
+    }, 2700);
+  }
+
+  function showLoading() {
+    $('#loadingState').hidden = false;
+    $('#bookIntro').hidden = true;
+    $('#readerToolbar').hidden = true;
+    $('#readingContent').hidden = true;
+    $('#chapterNavigation').hidden = true;
+    $('#readingFooter').hidden = true;
+    $('#errorState').hidden = true;
+  }
+
+  function showError(message) {
+    $('#loadingState').hidden = true;
+    $('#bookIntro').hidden = true;
+    $('#readerToolbar').hidden = true;
+    $('#readingContent').hidden = true;
+    $('#chapterNavigation').hidden = true;
+    $('#readingFooter').hidden = true;
+    $('#errorState').hidden = false;
+    $('#errorMessage').textContent = message || 'The link could not be fetched.';
+  }
+
+  async function loadBook(rawUrl, options = {}) {
+    const url = titleCase(rawUrl);
+    if (!url) { toast('Paste a Project Gutenberg link first.', false); $('#bookUrl').focus(); return; }
+    if (!/^https:\/\/(?:[a-z0-9-]+\.)*gutenberg\.org\//i.test(url)) {
+      showError('For safety, Folio imports secure HTTPS links hosted on gutenberg.org or its subdomains.');
+      toast('Enter a secure Project Gutenberg URL.', false);
+      return;
+    }
+    isLoading = true;
+    $('#importButton').disabled = true;
+    $('#importButton').querySelector('.import-button-text').textContent = 'Fetching…';
+    showLoading();
+    if (options.initial) $('#bookTitle').textContent = 'Opening your reading room…';
+    try {
+      const response = await fetch(`/api/book?url=${encodeURIComponent(url)}`, { headers: { 'Accept': 'application/json' } });
+      let result;
+      try { result = await response.json(); } catch (_) { throw new Error('The server returned an unreadable response. Restart Folio and try again.'); }
+      if (!response.ok || !result.ok || !result.book) throw new Error(result.error || 'The book could not be imported.');
+      book = result.book;
+      currentBlockId = '';
+      currentBlockIndex = 0;
+      currentSection = '';
+      $('#bookUrl').value = book.sourceUrl || url;
+      document.title = `${book.title} — Folio Reader`;
+      renderBook();
+      upsertLibrary(book);
+      renderSidebarBook();
+      closeModal(false);
+      isLoading = false;
+      $('#importButton').disabled = false;
+      $('#importButton').querySelector('.import-button-text').textContent = 'Fetch book';
+      const savedPosition = getPositions()[book.sourceUrl];
+      if (!options.initial && !options.keepPosition) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        toast(`Opened “${book.title}”.`);
+      } else if (savedPosition && savedPosition.scrollY > 250) {
+        window.requestAnimationFrame(() => window.scrollTo({ top: savedPosition.scrollY, behavior: 'instant' }));
+        toast('Restored your last reading position.');
+      } else {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+      return book;
+    } catch (error) {
+      isLoading = false;
+      $('#importButton').disabled = false;
+      $('#importButton').querySelector('.import-button-text').textContent = 'Fetch book';
+      showError(error?.message || 'The book could not be imported.');
+      if (!options.initial) toast('Could not fetch that book.', false);
+      return null;
+    }
+  }
+
+  function renderBook() {
+    if (!book) return;
+    $('#loadingState').hidden = true;
+    $('#bookIntro').hidden = false;
+    $('#readerToolbar').hidden = false;
+    $('#readingContent').hidden = false;
+    $('#chapterNavigation').hidden = false;
+    $('#readingFooter').hidden = false;
+    $('#errorState').hidden = true;
+
+    const prettyTitle = book.title || 'Untitled Gutenberg book';
+    $('#bookTitle').textContent = prettyTitle;
+    $('#bookSubtitle').textContent = book.author ? `by ${book.author}` : 'A public-domain book, ready for a quieter read.';
+    $('#wordCount').textContent = `${formatNumber(book.wordCount)} words`;
+    $('#readingTime').textContent = `${Math.max(1, Math.ceil((book.wordCount || 0) / 220))} min read`;
+    $('#bookDescription').textContent = 'A reading-first edition with adjustable type, spacing, themes, and a clean table of contents.';
+    $('#sourceLink').href = book.sourceUrl || 'https://www.gutenberg.org/';
+    $('#mobileBookTitle').textContent = prettyTitle;
+    $('#sidebarBookTitle').textContent = prettyTitle;
+    $('#sidebarBookAuthor').textContent = book.author || 'Project Gutenberg edition';
+    $('#sidebarCoverTitle').innerHTML = escapeHtml(prettyTitle.toUpperCase()).replace(/\s+/g, '<br>');
+    if (prettyTitle.length > 31) $('#sidebarCoverTitle').style.fontSize = '6px';
+    else $('#sidebarCoverTitle').style.fontSize = '7px';
+
+    const blocks = Array.isArray(book.blocks) ? book.blocks : [];
+    const output = [];
+    let nextParagraphIsFirst = true;
+    for (const block of blocks) {
+      const id = safeId(block.id || `block-${output.length}`);
+      if (block.type === 'chapter') {
+        const label = block.label || 'Chapter';
+        const title = block.title || '';
+        output.push(`<section class="chapter-block" id="${id}" data-block-id="${id}"><div class="chapter-label">${escapeHtml(label)}</div>${title ? `<h2 class="chapter-title">${block.titleHtml || escapeHtml(title)}</h2>` : `<h2 class="chapter-title">${escapeHtml(label)}</h2>`}</section>`);
+        nextParagraphIsFirst = true;
+        continue;
+      }
+      if (block.type === 'heading') {
+        const level = Math.min(4, Math.max(1, Number(block.level) || 2));
+        output.push(`<h${level} id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</h${level}>`);
+        nextParagraphIsFirst = true;
+        continue;
+      }
+      if (block.type === 'paragraph') {
+        output.push(`<p class="paragraph${nextParagraphIsFirst ? ' first-paragraph' : ''}" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`);
+        nextParagraphIsFirst = false;
+        continue;
+      }
+      if (block.type === 'blockquote') {
+        output.push(`<blockquote id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</blockquote>`);
+        nextParagraphIsFirst = true;
+        continue;
+      }
+      if (block.type === 'pre') {
+        output.push(`<pre id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</pre>`);
+        nextParagraphIsFirst = true;
+        continue;
+      }
+      if (block.type === 'list-item') {
+        output.push(`<div class="list-item" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</div>`);
+        nextParagraphIsFirst = false;
+        continue;
+      }
+      if (block.type === 'caption') {
+        output.push(`<p class="image-caption" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`);
+        continue;
+      }
+      if (block.type === 'image') {
+        output.push(`<figure id="${id}" data-block-id="${id}"><img loading="lazy" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Book illustration')}"><figcaption class="image-caption">${escapeHtml(block.alt || '')}</figcaption></figure>`);
+        nextParagraphIsFirst = true;
+      }
+    }
+    $('#readingContent').innerHTML = output.join('\n');
+    renderToc($('#tocNav'));
+    renderSidebarBook();
+    renderChapterNavigation();
+    updateSavedCount();
+    applySettings();
+    updateProgress();
+    $('#saveBookButton').classList.toggle('saved', isBookSaved(book.sourceUrl));
+    $('#saveBookButton').querySelector('span').textContent = isBookSaved(book.sourceUrl) ? 'Saved to library' : 'Save to library';
+  }
+
+  function getChapterTitle(chapter) {
+    return (chapter.title || chapter.label || 'Section').replace(/^CHAPTER\s+/i, 'Chapter ');
+  }
+
+  function renderToc(container, mobile = false) {
+    if (!container || !book) return;
+    const chapters = book.chapters || [];
+    if (!chapters.length) {
+      container.innerHTML = '<div class="toc-loading">No chapter headings were found in this edition.</div>';
+      $('#chapterCount').textContent = '0';
+      return;
+    }
+    $('#chapterCount').textContent = chapters.length;
+    container.innerHTML = chapters.map((chapter, index) => {
+      const title = getChapterTitle(chapter);
+      const ordinal = String(index + 1).padStart(2, '0');
+      return `<button class="toc-item" type="button" data-jump-id="${safeId(chapter.id)}"><span class="toc-number">${ordinal}</span><span class="toc-title">${escapeHtml(title)}</span><svg class="toc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>`;
+    }).join('');
+    if (currentBlockId) markActiveToc(currentBlockId);
+  }
+
+  function markActiveToc(id) {
+    $$('.toc-item').forEach(item => {
+      const active = item.dataset.jumpId === id;
+      item.classList.toggle('active', active);
+      if (active) item.setAttribute('aria-current', 'location');
+      else item.removeAttribute('aria-current');
+    });
+  }
+
+  function renderSidebarBook() {
+    if (!book) return;
+    $('#sidebarBookTitle').textContent = book.title;
+    $('#sidebarBookAuthor').textContent = book.author || 'Project Gutenberg edition';
+    $('#mobileBookTitle').textContent = book.title;
+    $('#savedCount').textContent = getBookmarks().filter(item => item.url === book.sourceUrl).length;
+    const positions = getPositions();
+    const progress = positions[book.sourceUrl]?.progress || 0;
+    $('#sidebarProgressFill').style.width = `${Math.max(0, Math.min(100, progress))}%`;
+    $('#sidebarProgressText').textContent = `${Math.round(progress)}%`;
+  }
+
+  function renderChapterNavigation() {
+    const chapters = book?.chapters || [];
+    if (!chapters.length) {
+      $('#chapterNavigation').hidden = true;
+      return;
+    }
+    let activeIndex = chapters.findIndex(item => item.id === currentBlockId);
+    if (activeIndex < 0) activeIndex = chapters.findIndex(item => item.id === nearestChapterId(currentBlockId));
+    if (activeIndex < 0) activeIndex = 0;
+    const previous = chapters[Math.max(0, activeIndex - 1)];
+    const next = chapters[Math.min(chapters.length - 1, activeIndex + 1)];
+    $('#previousTitle').textContent = previous ? getChapterTitle(previous) : 'Beginning of book';
+    $('#nextTitle').textContent = next ? getChapterTitle(next) : 'End of book';
+    $('#previousChapter').disabled = !previous || activeIndex === 0;
+    $('#nextChapter').disabled = !next || activeIndex >= chapters.length - 1;
+    $('#previousChapter').dataset.jumpId = previous?.id || '';
+    $('#nextChapter').dataset.jumpId = next?.id || '';
+  }
+
+  function getCurrentSectionForId(id) {
+    if (!book) return '';
+    const chapter = (book.chapters || []).filter(item => {
+      const node = document.getElementById(safeId(item.id));
+      const target = document.getElementById(safeId(id));
+      return node && target && (node === target || (node.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING));
+    }).slice(-1)[0];
+    return chapter ? getChapterTitle(chapter) : 'Opening pages';
+  }
+
+  function updateProgress() {
+    if (!book) return;
+    const doc = document.documentElement;
+    const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+    const progress = Math.max(0, Math.min(100, (window.scrollY / maxScroll) * 100));
+    $('#topProgress').style.width = `${progress}%`;
+    $('#sidebarProgressFill').style.width = `${progress}%`;
+    $('#sidebarProgressText').textContent = `${Math.round(progress)}%`;
+
+    const targetY = 165;
+    const candidates = $$('[data-block-id]', $('#readingContent'));
+    let current = null;
+    for (const element of candidates) {
+      if (element.getBoundingClientRect().top <= targetY) current = element;
+      else break;
+    }
+    if (!current && candidates.length) current = candidates[0];
+    if (current) {
+      const changed = current.id !== currentBlockId;
+      currentBlockId = current.id;
+      currentBlockIndex = Math.max(0, book.blocks.findIndex(block => safeId(block.id) === currentBlockId));
+      if (changed) {
+        currentSection = getCurrentSectionForId(currentBlockId);
+        $('#currentSectionLabel').textContent = currentSection;
+        markActiveToc((book.chapters || []).find(c => c.id === currentBlockId)?.id || nearestChapterId(currentBlockId));
+        renderChapterNavigation();
+      }
+    }
+    const now = Date.now();
+    if (now - lastPositionWrite > 1200) {
+      lastPositionWrite = now;
+      const positions = getPositions();
+      positions[book.sourceUrl] = { scrollY: window.scrollY, progress, blockId: currentBlockId, updatedAt: now };
+      save(STORAGE.positions, positions);
+    }
+  }
+
+  function nearestChapterId(blockId) {
+    if (!book) return '';
+    const target = document.getElementById(safeId(blockId));
+    if (!target) return '';
+    let found = '';
+    for (const chapter of (book.chapters || [])) {
+      const node = document.getElementById(safeId(chapter.id));
+      if (node && (node === target || node.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) found = chapter.id;
+      else if (node) break;
+    }
+    return found;
+  }
+
+  function upsertLibrary(newBook) {
+    const items = getLibrary();
+    const existing = items.find(item => item.url === newBook.sourceUrl);
+    const entry = {
+      url: newBook.sourceUrl,
+      title: newBook.title,
+      author: newBook.author || '',
+      wordCount: newBook.wordCount || 0,
+      openedAt: Date.now(),
+      saved: Boolean(existing?.saved)
+    };
+    const next = [entry, ...items.filter(item => item.url !== newBook.sourceUrl)].slice(0, 30);
+    save(STORAGE.library, next);
+  }
+
+  function isBookSaved(url) {
+    return getLibrary().some(item => item.url === url && item.saved);
+  }
+
+  function toggleBookSaved() {
+    if (!book) return;
+    let items = getLibrary();
+    const entry = items.find(item => item.url === book.sourceUrl) || { url: book.sourceUrl, title: book.title, author: book.author || '', wordCount: book.wordCount || 0, openedAt: Date.now() };
+    entry.saved = !entry.saved;
+    items = [entry, ...items.filter(item => item.url !== book.sourceUrl)].slice(0, 30);
+    save(STORAGE.library, items);
+    $('#saveBookButton').classList.toggle('saved', entry.saved);
+    $('#saveBookButton').querySelector('span').textContent = entry.saved ? 'Saved to library' : 'Save to library';
+    toast(entry.saved ? 'Added to your library.' : 'Removed from saved books.');
+  }
+
+  function renderLibrary() {
+    const container = $('#libraryList');
+    const items = getLibrary();
+    if (!items.length) {
+      container.innerHTML = '<div class="library-empty"><strong>Your shelf is empty.</strong>Fetch a book using the link field above. It will appear here for next time.</div>';
+      return;
+    }
+    container.innerHTML = items.map(item => `<div class="library-item"><div class="library-cover" aria-hidden="true">${item.saved ? '✳' : '◈'}</div><div class="library-book-text"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.author || 'Project Gutenberg')} · ${formatNumber(item.wordCount)} words${item.saved ? ' · Saved' : ''}</small></div><div class="library-item-actions"><button type="button" class="small-action" data-open-library-url="${escapeHtml(item.url)}">Open</button><button type="button" class="small-action remove" title="Remove from library" aria-label="Remove ${escapeHtml(item.title)}" data-remove-library-url="${escapeHtml(item.url)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button></div></div>`).join('');
+  }
+
+  function removeLibraryItem(url) {
+    save(STORAGE.library, getLibrary().filter(item => item.url !== url));
+    renderLibrary();
+    if (book?.sourceUrl === url) {
+      $('#saveBookButton').classList.remove('saved');
+      $('#saveBookButton').querySelector('span').textContent = 'Save to library';
+    }
+    toast('Removed from your library.');
+  }
+
+  function updateSavedCount() {
+    $('#savedCount').textContent = getBookmarks().filter(item => !book || item.url === book.sourceUrl).length;
+  }
+
+  function saveCurrentSpot() {
+    if (!book) { toast('Open a book before saving a place.', false); return; }
+    const node = document.getElementById(safeId(currentBlockId));
+    const block = book.blocks[currentBlockIndex] || {};
+    const snippet = (block.text || node?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 150);
+    const section = currentSection || getCurrentSectionForId(currentBlockId);
+    const bookmarks = getBookmarks();
+    const duplicate = bookmarks.find(item => item.url === book.sourceUrl && item.blockId === currentBlockId);
+    if (duplicate) {
+      toast('This place is already saved.');
+      return;
+    }
+    bookmarks.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, url: book.sourceUrl, title: book.title, author: book.author || '', blockId: currentBlockId, scrollY: window.scrollY, section, snippet, createdAt: Date.now() });
+    save(STORAGE.bookmarks, bookmarks.slice(0, 100));
+    updateSavedCount();
+    $('#bookmarkSpot').classList.add('is-saved');
+    toast('Reading place saved.');
+  }
+
+  function renderBookmarks() {
+    const container = $('#bookmarksList');
+    const bookmarks = getBookmarks();
+    if (!bookmarks.length) {
+      container.innerHTML = '<div class="library-empty"><strong>No saved places yet.</strong>Use “Save place” while reading to keep a chapter or passage close at hand.</div>';
+      return;
+    }
+    container.innerHTML = bookmarks.map(item => `<div class="bookmark-item"><div class="bookmark-mark"><svg viewBox="0 0 24 24"><path d="M6 4.5h12v16l-6-3.8-6 3.8z"/></svg></div><div class="bookmark-copy" role="button" tabindex="0" data-open-bookmark="${escapeHtml(item.id)}"><strong>${escapeHtml(item.section || item.title)}</strong><small>${escapeHtml(item.title)}${item.snippet ? ` · “${escapeHtml(item.snippet)}”` : ''}</small></div><button class="bookmark-delete" type="button" data-delete-bookmark="${escapeHtml(item.id)}" aria-label="Delete saved place"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>`).join('');
+  }
+
+  async function openBookmark(id) {
+    const item = getBookmarks().find(b => b.id === id);
+    if (!item) return;
+    closeModal(false);
+    if (!book || book.sourceUrl !== item.url) {
+      $('#bookUrl').value = item.url;
+      const loaded = await loadBook(item.url, { keepPosition: true });
+      if (!loaded) return;
+    }
+    window.setTimeout(() => {
+      const target = item.blockId && document.getElementById(safeId(item.blockId));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else window.scrollTo({ top: item.scrollY || 0, behavior: 'smooth' });
+    }, 80);
+  }
+
+  function makeSnippet(text, query) {
+    const source = String(text || '').replace(/\s+/g, ' ').trim();
+    const at = source.toLowerCase().indexOf(query.toLowerCase());
+    if (at < 0) return escapeHtml(source.slice(0, 170));
+    const start = Math.max(0, at - 70);
+    const end = Math.min(source.length, at + query.length + 95);
+    let snippet = escapeHtml(source.slice(start, end));
+    const escapedQuery = escapeHtml(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (escapedQuery) snippet = snippet.replace(new RegExp(escapedQuery, 'ig'), match => `<mark>${match}</mark>`);
+    return `${start > 0 ? '…' : ''}${snippet}${end < source.length ? '…' : ''}`;
+  }
+
+  function renderSearchResults(query) {
+    const results = $('#searchResults');
+    const q = String(query || '').trim();
+    if (!q) {
+      $('#searchMeta').textContent = 'Search across the imported text.';
+      results.innerHTML = '<div class="search-empty">Try a name or phrase from the book.</div>';
+      return;
+    }
+    if (!book) {
+      $('#searchMeta').textContent = 'Fetch a book before searching.';
+      results.innerHTML = '<div class="search-empty">No book is open yet.</div>';
+      return;
+    }
+    const found = [];
+    const lower = q.toLocaleLowerCase();
+    for (const block of book.blocks) {
+      const text = String(block.text || '');
+      if (!text.toLocaleLowerCase().includes(lower)) continue;
+      found.push(block);
+      if (found.length >= 50) break;
+    }
+    $('#searchMeta').textContent = found.length ? `${found.length}${found.length === 50 ? '+' : ''} matching passage${found.length === 1 ? '' : 's'} shown` : 'No matches found. Try a shorter phrase.';
+    if (!found.length) {
+      results.innerHTML = '<div class="search-empty">Nothing matched that phrase. Check the spelling or try a shorter word.</div>';
+      return;
+    }
+    results.innerHTML = found.map((block, index) => {
+      const containingChapter = (book.chapters || []).filter(ch => {
+        const currentIdx = book.blocks.findIndex(b => b.id === block.id);
+        const chapterIdx = book.blocks.findIndex(b => b.id === ch.id);
+        return chapterIdx >= 0 && chapterIdx <= currentIdx;
+      }).slice(-1)[0];
+      const label = containingChapter ? getChapterTitle(containingChapter) : (block.type === 'heading' ? block.text : 'Opening pages');
+      return `<button type="button" class="search-result" data-search-jump="${safeId(block.id)}"><span class="search-result-head"><span class="search-result-section">${escapeHtml(label)}</span><span class="search-result-count">Match ${index + 1}</span></span><span class="search-result-snippet">${makeSnippet(block.text, q)}</span></button>`;
+    }).join('');
+  }
+
+  function jumpToId(id, smooth = true) {
+    if (!id) return;
+    const element = document.getElementById(safeId(id));
+    if (!element) { toast('That location is not available in this edition.', false); return; }
+    closeModal(false);
+    element.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant', block: 'start' });
+  }
+
+  function navigateChapter(direction) {
+    if (!book) return;
+    const chapters = book.chapters || [];
+    if (!chapters.length) return;
+    let index = chapters.findIndex(ch => ch.id === currentBlockId);
+    if (index < 0) index = chapters.findIndex(ch => ch.id === nearestChapterId(currentBlockId));
+    if (index < 0) index = 0;
+    const newIndex = Math.min(chapters.length - 1, Math.max(0, index + direction));
+    jumpToId(chapters[newIndex].id);
+  }
+
+  function bindEvents() {
+    $('#importForm').addEventListener('submit', event => {
+      event.preventDefault();
+      loadBook($('#bookUrl').value);
+    });
+    $('#retryImport').addEventListener('click', () => loadBook($('#bookUrl').value || DEFAULT_URL));
+    $('#continueReading').addEventListener('click', () => {
+      const first = book?.chapters?.[0];
+      if (first) jumpToId(first.id);
+      else $('#readingContent').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('#saveBookButton').addEventListener('click', toggleBookSaved);
+    $('#bookmarkSpot').addEventListener('click', saveCurrentSpot);
+    $('#dockBookmark').addEventListener('click', saveCurrentSpot);
+    $('#bookmarkListOpen').addEventListener('click', () => openModal('bookmarks'));
+    $('#dockContents').addEventListener('click', () => openModal('contents'));
+    $('#mobileContentsOpen').addEventListener('click', () => openModal('contents'));
+    $('#dockType').addEventListener('click', () => openModal('settings'));
+    $('#dockTop').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    $('#settingsOpen').addEventListener('click', () => openModal('settings'));
+    $('#settingsOpenInline').addEventListener('click', () => openModal('settings'));
+    $('#searchOpen').addEventListener('click', () => openModal('search'));
+    $('#libraryOpen').addEventListener('click', () => openModal('library'));
+    $('#libraryOpenSecondary').addEventListener('click', () => openModal('library'));
+    $('#sidebarCollapse').addEventListener('click', () => {
+      document.body.classList.add('sidebar-hidden');
+      $('#sidebarRestore').hidden = false;
+    });
+    $('#themeOptions').addEventListener('click', event => {
+      const button = event.target.closest('[data-theme-choice]');
+      if (button) updateSetting('theme', button.dataset.themeChoice);
+    });
+    $('#fontOptions').addEventListener('click', event => {
+      const button = event.target.closest('[data-font]');
+      if (button) updateSetting('font', button.dataset.font);
+    });
+    $('#fontSize').addEventListener('input', event => updateSetting('fontSize', Number(event.target.value)));
+    $('#lineHeight').addEventListener('input', event => updateSetting('lineHeight', Number(event.target.value)));
+    $('#textWidth').addEventListener('input', event => updateSetting('textWidth', Number(event.target.value)));
+    $('#textAlign').addEventListener('change', event => updateSetting('textAlign', event.target.value));
+    $('#paragraphSpacing').addEventListener('change', event => updateSetting('paragraphSpacing', event.target.value));
+    $('#focusMode').addEventListener('change', event => updateSetting('focusMode', event.target.checked));
+    $('#dropCap').addEventListener('change', event => updateSetting('dropCap', event.target.checked));
+    $('#resetSettings').addEventListener('click', () => {
+      settings = { ...defaults };
+      save(STORAGE.settings, settings);
+      applySettings();
+      toast('Reading settings reset.');
+    });
+    $('#searchForm').addEventListener('submit', event => {
+      event.preventDefault();
+      pendingSearch = $('#searchInput').value;
+      renderSearchResults(pendingSearch);
+    });
+    $('#searchInput').addEventListener('input', event => {
+      pendingSearch = event.target.value;
+      renderSearchResults(pendingSearch);
+    });
+    $('#previousChapter').addEventListener('click', () => navigateChapter(-1));
+    $('#nextChapter').addEventListener('click', () => navigateChapter(1));
+
+    document.addEventListener('click', event => {
+      const jump = event.target.closest('[data-jump-id]');
+      if (jump && jump.dataset.jumpId) { jumpToId(jump.dataset.jumpId); return; }
+      const searchJump = event.target.closest('[data-search-jump]');
+      if (searchJump) { jumpToId(searchJump.dataset.searchJump); return; }
+      const openLibrary = event.target.closest('[data-open-library-url]');
+      if (openLibrary) { $('#bookUrl').value = openLibrary.dataset.openLibraryUrl; loadBook(openLibrary.dataset.openLibraryUrl); return; }
+      const removeLibrary = event.target.closest('[data-remove-library-url]');
+      if (removeLibrary) { removeLibraryItem(removeLibrary.dataset.removeLibraryUrl); return; }
+      const openSavedBookmark = event.target.closest('[data-open-bookmark]');
+      if (openSavedBookmark) { openBookmark(openSavedBookmark.dataset.openBookmark); return; }
+      const deleteBookmark = event.target.closest('[data-delete-bookmark]');
+      if (deleteBookmark) {
+        save(STORAGE.bookmarks, getBookmarks().filter(item => item.id !== deleteBookmark.dataset.deleteBookmark));
+        renderBookmarks(); updateSavedCount(); toast('Saved place deleted.'); return;
+      }
+      const close = event.target.closest('[data-close-modal]');
+      if (close) { closeModal(); return; }
+      if (event.target === modalBackdrop) closeModal();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && activeModal) closeModal();
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      const typing = ['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable;
+      if (!typing && !activeModal && event.key === '/') { event.preventDefault(); openModal('search'); }
+      if (!typing && !activeModal && event.key === 'ArrowLeft' && !event.altKey && !event.ctrlKey && !event.metaKey) navigateChapter(-1);
+      if (!typing && !activeModal && event.key === 'ArrowRight' && !event.altKey && !event.ctrlKey && !event.metaKey) navigateChapter(1);
+    });
+    window.addEventListener('scroll', () => {
+      if (scrollRaf) return;
+      scrollRaf = window.requestAnimationFrame(() => { scrollRaf = 0; updateProgress(); });
+    }, { passive: true });
+    window.addEventListener('resize', () => updateProgress(), { passive: true });
+  }
+
+  function createSidebarRestoreButton() {
+    const button = document.createElement('button');
+    button.id = 'sidebarRestore';
+    button.type = 'button';
+    button.className = 'sidebar-restore';
+    button.hidden = true;
+    button.setAttribute('aria-label', 'Show table of contents');
+    button.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Contents</span>';
+    button.addEventListener('click', () => {
+      document.body.classList.remove('sidebar-hidden');
+      button.hidden = true;
+    });
+    $('.reader-main').appendChild(button);
+  }
+
+  function startup() {
+    applySettings();
+    bindEvents();
+    createSidebarRestoreButton();
+    renderToc($('#tocNav'));
+    loadBook(DEFAULT_URL, { initial: true });
+  }
+
+  startup();
+})();

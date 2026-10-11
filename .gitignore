@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+node_modules/
+.netlify/
+.env
+.DS_Store

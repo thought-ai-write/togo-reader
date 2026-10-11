@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f5ef">
+  <meta name="description" content="A focused, customizable reader for Project Gutenberg books.">
+  <title>Folio — A calmer way to read</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-theme="paper">
+  <div class="app-frame">
+    <header class="topbar" id="topbar">
+      <a class="brand" href="#top" aria-label="Folio Reader home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5.4 7.2c4.1-.8 7.8.1 10.6 2.6v15c-2.8-2.5-6.5-3.4-10.6-2.6z"/><path d="M26.6 7.2c-4.1-.8-7.8.1-10.6 2.6v15c2.8-2.5 6.5-3.4 10.6-2.6z"/><path d="M16 9.8v15"/></svg></span>
+        <span class="brand-word">folio<span class="brand-dot">.</span><span class="brand-sub">READER</span></span>
+      </a>
+
+      <form class="import-bar" id="importForm" autocomplete="off">
+        <span class="url-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"/></svg></span>
+        <label class="sr-only" for="bookUrl">Project Gutenberg URL</label>
+        <input id="bookUrl" type="url" spellcheck="false" placeholder="Paste a Project Gutenberg link…" value="https://www.gutenberg.org/files/77416/77416-h/77416-h.htm">
+        <button class="import-button" type="submit" id="importButton"><span class="import-button-text">Fetch book</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </form>
+
+      <div class="top-actions">
+        <button class="icon-button" id="searchOpen" type="button" title="Search in book" aria-label="Search in book"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg></button>
+        <button class="icon-button" id="settingsOpen" type="button" title="Reading settings" aria-label="Reading settings"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 13.5 1.1.8-1.5 2.6-1.3-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.4h-3l-.3-1.4a7.8 7.8 0 0 1-1.6-.9l-1.3.5-1.5-2.6 1.1-.8a7.3 7.3 0 0 1 0-1.9l-1.1-.8 1.5-2.6 1.3.5a7.8 7.8 0 0 1 1.6-.9l.3-1.4h3l.2 1.4a7.8 7.8 0 0 1 1.6.9l1.3-.5 1.5 2.6-1.1.8a7.3 7.3 0 0 1 0 1.9Z" transform="translate(-1 -1) scale(.95)"/></svg></button>
+        <button class="avatar-button" id="libraryOpen" type="button" title="Your library" aria-label="Your library"><svg viewBox="0 0 24 24"><path d="M5 4.5h11a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z"/><path d="M5 17.5c0-1.1.9-2 2-2h11M8.5 8h6M8.5 11h6"/></svg></button>
+      </div>
+    </header>
+    <div class="reading-progress-track" aria-hidden="true"><div class="reading-progress-fill" id="topProgress"></div></div>
+
+    <div class="mobile-bookbar" id="mobileBookbar">
+      <div class="mobile-book-title" id="mobileBookTitle">Preparing your book…</div>
+      <button type="button" class="mobile-more" id="mobileContentsOpen" aria-label="Open table of contents"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    </div>
+
+    <div class="layout" id="top">
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-topline"><span>READING DESK</span><button type="button" class="quiet-icon" id="sidebarCollapse" aria-label="Hide sidebar" title="Hide sidebar"><svg viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></svg></button></div>
+        <section class="sidebar-book-card">
+          <div class="tiny-book-cover" aria-hidden="true"><span class="cover-ornament">✳</span><span class="cover-title" id="sidebarCoverTitle">ROMANCE<br>OF THE<br>THREE KINGDOMS</span><span class="cover-rule"></span><span class="cover-source">FOLIO CLASSICS</span></div>
+          <div class="sidebar-book-meta"><p class="sidebar-kicker">NOW READING</p><h2 id="sidebarBookTitle">Romance of the Three Kingdoms</h2><p id="sidebarBookAuthor">C. H. Brewitt-Taylor</p></div>
+          <div class="sidebar-progress-row"><div class="mini-progress"><span id="sidebarProgressFill"></span></div><span id="sidebarProgressText">0%</span></div>
+        </section>
+
+        <div class="sidebar-nav-header"><span>IN THIS BOOK</span><span class="chapter-count" id="chapterCount">—</span></div>
+        <nav class="toc-nav" id="tocNav" aria-label="Table of contents"><div class="toc-loading">Loading the table of contents…</div></nav>
+
+        <div class="sidebar-bottom">
+          <button class="sidebar-bottom-button" id="bookmarkListOpen" type="button"><svg viewBox="0 0 24 24"><path d="M6 4.5h12v16l-6-3.8-6 3.8z"/></svg><span>Saved places</span><span class="saved-count" id="savedCount">0</span></button>
+          <button class="sidebar-bottom-button" id="libraryOpenSecondary" type="button"><svg viewBox="0 0 24 24"><path d="M4.5 5h3v14h-3zM10.5 5h3v14h-3zM16.5 5h3v14h-3z"/></svg><span>My library</span><svg class="side-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+          <div class="source-note"><span class="source-dot"></span> Text provided by <a href="https://www.gutenberg.org/" target="_blank" rel="noreferrer">Project Gutenberg</a></div>
+        </div>
+      </aside>
+
+      <main class="reader-main" id="readerMain">
+        <div class="reader-inner">
+          <div class="loading-state" id="loadingState">
+            <div class="loading-bookmark"></div><div class="skeleton skeleton-eyebrow"></div><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-author"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div><div class="loading-copy">Opening your reading room…</div>
+          </div>
+
+          <section class="book-intro" id="bookIntro" hidden>
+            <div class="book-eyebrow"><span class="eyebrow-line"></span> A BOOK FROM THE PUBLIC DOMAIN <span class="eyebrow-line"></span></div>
+            <h1 class="book-title" id="bookTitle">Romance of the Three Kingdoms</h1>
+            <div class="book-subtitle" id="bookSubtitle">A classic by C. H. Brewitt-Taylor</div>
+            <div class="book-facts"><span><svg viewBox="0 0 24 24"><path d="M5 4.5h14v15H5zM8 8h8M8 12h8M8 16h5"/></svg><span id="wordCount">— words</span></span><i></i><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span id="readingTime">— min read</span></span><i></i><span><svg viewBox="0 0 24 24"><path d="M4.5 6.5h15v11h-15zM8 10h8M8 13h5"/></svg>HTML edition</span></div>
+            <p class="book-description" id="bookDescription">A reading-first edition with room for the story, not the clutter.</p>
+            <div class="intro-actions"><button class="primary-button" id="continueReading" type="button"><span>Begin reading</span><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><button class="secondary-button" id="saveBookButton" type="button"><svg viewBox="0 0 24 24"><path d="M6 4.5h12v16l-6-3.8-6 3.8z"/></svg><span>Save to library</span></button><span class="import-status" id="importStatus"></span></div>
+          </section>
+
+          <div class="reader-toolbar" id="readerToolbar" hidden>
+            <div class="toolbar-left"><span class="reading-label"><span class="live-dot"></span> READING MODE</span><span class="toolbar-divider"></span><span id="currentSectionLabel" class="current-section-label">Opening text</span></div>
+            <div class="toolbar-right"><button class="toolbar-button" id="bookmarkSpot" type="button" title="Save this place" aria-label="Save this place"><svg viewBox="0 0 24 24"><path d="M6.5 4.5h11v15l-5.5-3.6-5.5 3.6z"/></svg><span>Save place</span></button><button class="toolbar-button settings-inline" id="settingsOpenInline" type="button" title="Reading settings" aria-label="Reading settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="17" r="2"/></svg><span>Type & layout</span></button></div>
+          </div>
+
+          <article class="reading-column" id="readingContent" aria-label="Book text" hidden></article>
+
+          <div class="chapter-navigation" id="chapterNavigation" hidden>
+            <button class="chapter-nav-card previous" id="previousChapter" type="button"><span class="nav-overline"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg> PREVIOUS</span><span class="nav-chapter-title" id="previousTitle">Previous chapter</span></button>
+            <button class="chapter-nav-card next" id="nextChapter" type="button"><span class="nav-overline">NEXT <svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span><span class="nav-chapter-title" id="nextTitle">Next chapter</span></button>
+          </div>
+
+          <footer class="reading-footer" id="readingFooter" hidden><div class="footer-ornament">✳</div><p>Make room for a good story.</p><span>FOLIO READER · TEXT VIA PROJECT GUTENBERG</span><a id="sourceLink" href="https://www.gutenberg.org/" target="_blank" rel="noreferrer">View source edition ↗</a></footer>
+          <div class="error-state" id="errorState" hidden><div class="error-icon"><svg viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4zM12 9v5m0 3h.01"/></svg></div><h2>This book didn’t open</h2><p id="errorMessage">The link could not be fetched.</p><button type="button" class="primary-button" id="retryImport">Try again</button></div>
+        </div>
+      </main>
+    </div>
+
+    <nav class="mobile-dock" aria-label="Reader controls">
+      <button type="button" id="dockContents"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Contents</span></button>
+      <button type="button" id="dockBookmark"><svg viewBox="0 0 24 24"><path d="M6 4.5h12v16l-6-3.8-6 3.8z"/></svg><span>Save</span></button>
+      <button type="button" id="dockType"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/></svg><span>Display</span></button>
+      <button type="button" id="dockTop"><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg><span>Top</span></button>
+    </nav>
+
+    <div class="modal-backdrop" id="modalBackdrop" hidden>
+      <section class="modal settings-modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+        <div class="modal-header"><div><p class="modal-kicker">MAKE IT YOURS</p><h2 id="settingsTitle">Reading settings</h2></div><button class="modal-close" data-close-modal type="button" aria-label="Close settings"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <div class="settings-scroll">
+          <section class="setting-group"><div class="setting-heading"><span>Page appearance</span><span class="setting-hint">COLOR</span></div><div class="theme-options" id="themeOptions">
+            <button class="theme-option selected" data-theme-choice="paper" type="button"><span class="theme-swatch swatch-paper"><span></span></span><strong>Paper</strong><small>Clean & light</small></button>
+            <button class="theme-option" data-theme-choice="sepia" type="button"><span class="theme-swatch swatch-sepia"><span></span></span><strong>Sepia</strong><small>Warm & soft</small></button>
+            <button class="theme-option" data-theme-choice="night" type="button"><span class="theme-swatch swatch-night"><span></span></span><strong>Night</strong><small>Low light</small></button>
+            <button class="theme-option" data-theme-choice="black" type="button"><span class="theme-swatch swatch-black"><span></span></span><strong>OLED</strong><small>True black</small></button>
+          </div></section>
+
+          <section class="setting-group"><div class="setting-heading"><span>Text style</span><span class="setting-hint">TYPE</span></div><div class="font-options" id="fontOptions"><button type="button" class="font-option selected" data-font="serif"><span class="font-preview font-serif">Aa</span><span><strong>Literary</strong><small>Classic serif</small></span><span class="radio-mark"></span></button><button type="button" class="font-option" data-font="sans"><span class="font-preview font-sans">Aa</span><span><strong>Modern</strong><small>Clean sans-serif</small></span><span class="radio-mark"></span></button><button type="button" class="font-option" data-font="dyslexic"><span class="font-preview font-dyslexic">Aa</span><span><strong>Open & clear</strong><small>More distinct shapes</small></span><span class="radio-mark"></span></button></div></section>
+
+          <section class="setting-group"><div class="setting-heading"><label for="fontSize">Text size</label><output id="fontSizeOutput">19 px</output></div><input id="fontSize" class="range-control" type="range" min="15" max="30" step="1" value="19"><div class="range-labels"><span>A</span><span class="large-a">A</span></div></section>
+          <section class="setting-group"><div class="setting-heading"><label for="lineHeight">Line spacing</label><output id="lineHeightOutput">1.85×</output></div><input id="lineHeight" class="range-control" type="range" min="1.45" max="2.25" step="0.05" value="1.85"><div class="range-labels"><span>Tight</span><span>Relaxed</span></div></section>
+          <section class="setting-group"><div class="setting-heading"><label for="textWidth">Reading width</label><output id="textWidthOutput">680 px</output></div><input id="textWidth" class="range-control" type="range" min="520" max="860" step="20" value="680"><div class="range-labels"><span>Narrow</span><span>Wide</span></div></section>
+          <section class="setting-group"><div class="setting-heading"><span>Paragraphs</span><span class="setting-hint">FLOW</span></div><div class="control-line"><div><strong>Paragraph alignment</strong><small>Choose how text sits on the page</small></div><select id="textAlign"><option value="left">Left</option><option value="justify">Justified</option></select></div><div class="control-line"><div><strong>Paragraph spacing</strong><small>Give each paragraph more room</small></div><select id="paragraphSpacing"><option value="0.8">Compact</option><option value="1.2" selected>Comfortable</option><option value="1.7">Spacious</option></select></div><label class="toggle-line"><span><strong>Focus mode</strong><small>Hide navigation while reading</small></span><input type="checkbox" id="focusMode"><span class="toggle-ui"></span></label><label class="toggle-line"><span><strong>First-paragraph drop cap</strong><small>A classic book opening</small></span><input type="checkbox" id="dropCap" checked><span class="toggle-ui"></span></label></section>
+          <div class="settings-reset-row"><span>Settings save automatically on this device.</span><button id="resetSettings" type="button">Reset to default</button></div>
+        </div>
+      </section>
+
+      <section class="modal search-modal" id="searchModal" role="dialog" aria-modal="true" aria-labelledby="searchTitle" hidden>
+        <div class="modal-header"><div><p class="modal-kicker">FIND YOUR PLACE</p><h2 id="searchTitle">Search this book</h2></div><button class="modal-close" data-close-modal type="button" aria-label="Close search"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <form class="book-search-form" id="searchForm"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg><input id="searchInput" type="search" placeholder="Search a character, phrase, or word…" autocomplete="off"><kbd>Enter</kbd></form>
+        <div class="search-meta" id="searchMeta">Search across the imported text.</div><div class="search-results" id="searchResults"><div class="search-empty">Try a name or phrase from the book.</div></div>
+      </section>
+
+      <section class="modal contents-modal" id="contentsModal" role="dialog" aria-modal="true" aria-labelledby="contentsTitle" hidden>
+        <div class="modal-header"><div><p class="modal-kicker">YOUR READING MAP</p><h2 id="contentsTitle">In this book</h2></div><button class="modal-close" data-close-modal type="button" aria-label="Close contents"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <div class="modal-toc" id="modalToc"></div>
+      </section>
+
+      <section class="modal library-modal" id="libraryModal" role="dialog" aria-modal="true" aria-labelledby="libraryTitle" hidden>
+        <div class="modal-header"><div><p class="modal-kicker">YOUR PERSONAL SHELF</p><h2 id="libraryTitle">My library</h2></div><button class="modal-close" data-close-modal type="button" aria-label="Close library"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <p class="library-intro">Books you have opened on this device. Select one to fetch it again from Project Gutenberg.</p><div class="library-list" id="libraryList"></div><div class="library-footer"><span>Books are fetched from their original source. Reading settings stay on this device.</span></div>
+      </section>
+
+      <section class="modal bookmarks-modal" id="bookmarksModal" role="dialog" aria-modal="true" aria-labelledby="bookmarksTitle" hidden>
+        <div class="modal-header"><div><p class="modal-kicker">PICK UP WHERE YOU LEFT OFF</p><h2 id="bookmarksTitle">Saved places</h2></div><button class="modal-close" data-close-modal type="button" aria-label="Close saved places"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="bookmarks-list" id="bookmarksList"></div>
+      </section>
+    </div>
+
+    <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>
