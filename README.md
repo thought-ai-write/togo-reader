@@ -7,6 +7,8 @@ Folio Reader is a responsive reading interface for Project Gutenberg HTML editio
 - Responsive reader with desktop chapter navigation and mobile controls. The mobile layout uses a non-sticky book-title strip, larger tap targets, a safe-area-aware bottom dock, two-column theme choices, mobile bottom-sheet dialogs, and single-column chapter navigation. Reading controls stay usable at narrow widths and input fields avoid iOS auto-zoom.
 - Paper, Sepia, Night, and OLED themes; adjustable font family, font size, line height, reading width, alignment, paragraph spacing, drop caps, and focus mode.
 - Chapter navigation, in-book search, reading progress, bookmarks, and a local library.
+- Imported books are saved in IndexedDB on the same browser/device, so previously fetched books open quickly and remain readable without a network connection. The app shell is also service-worker cached for offline reopening after the first successful visit.
+- Long books are inserted in small batches and scroll progress uses indexed anchors, reducing long main-thread tasks on mobile devices. Legacy reader-width preferences are validated, and small-screen reading content is forced to the available viewport width to prevent letter-by-letter wrapping.
 - A Netlify Function at `/api/book` that fetches and parses Gutenberg pages server-side. This avoids browser CORS problems without exposing an unrestricted proxy.
 - HTTPS and host validation, redirect checks, fetch timeouts, byte limits, safe inline HTML formatting, and script/style filtering.
 - No frontend framework, build step, or third-party runtime dependency.

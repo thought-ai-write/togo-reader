@@ -29,7 +29,29 @@
   const formatNumber = (value) => new Intl.NumberFormat().format(value || 0);
   const titleCase = (value) => String(value || '').replace(/\s+/g, ' ').trim();
 
-  let settings = { ...defaults, ...safeParse(STORAGE.settings, {}) };
+  function clampNumber(value, min, max, fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+  }
+
+  function normalizeSettings(value = {}) {
+    const raw = value && typeof value === 'object' ? value : {};
+    const normalized = { ...defaults, ...raw };
+    normalized.theme = ['paper', 'sepia', 'night', 'black'].includes(normalized.theme) ? normalized.theme : defaults.theme;
+    normalized.font = ['serif', 'sans', 'dyslexic'].includes(normalized.font) ? normalized.font : defaults.font;
+    normalized.fontSize = Math.round(clampNumber(normalized.fontSize, 15, 30, defaults.fontSize));
+    normalized.lineHeight = clampNumber(normalized.lineHeight, 1.45, 2.25, defaults.lineHeight);
+    // The previous build accepted unvalidated localStorage values. Clamp those legacy values
+    // before they become CSS, so an old 20px width can never create a one-letter column.
+    normalized.textWidth = Math.round(clampNumber(normalized.textWidth, 520, 860, defaults.textWidth) / 20) * 20;
+    normalized.textAlign = ['left', 'justify'].includes(normalized.textAlign) ? normalized.textAlign : defaults.textAlign;
+    normalized.paragraphSpacing = ['0.8', '1.2', '1.7'].includes(String(normalized.paragraphSpacing)) ? String(normalized.paragraphSpacing) : defaults.paragraphSpacing;
+    normalized.focusMode = Boolean(normalized.focusMode);
+    normalized.dropCap = normalized.dropCap !== false;
+    return normalized;
+  }
+
+  let settings = normalizeSettings(safeParse(STORAGE.settings, {}));
   let book = null;
   let isLoading = false;
   let currentBlockId = '';
@@ -40,6 +62,20 @@
   let activeModal = null;
   let pendingSearch = '';
   let showOnlySaved = false;
+  let renderGeneration = 0;
+  let loadGeneration = 0;
+  let renderedBlockElements = [];
+  let blockIndexById = new Map();
+  let chapterMarkers = [];
+  let currentRenderPromise = Promise.resolve();
+  let resolveActiveRender = null;
+  const CACHE_DB_NAME = 'folio-reader-local-books';
+  const CACHE_STORE_NAME = 'books';
+  const CACHE_MAX_BOOKS = 8;
+  const CACHE_MAX_ESTIMATED_BYTES = 24 * 1024 * 1024;
+  const CACHE_REFRESH_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+  let bookCacheDbPromise = null;
+  const memoryBookCache = new Map();
 
   const modalBackdrop = $('#modalBackdrop');
   const modalMap = {
@@ -49,6 +85,177 @@
     library: $('#libraryModal'),
     bookmarks: $('#bookmarksModal')
   };
+
+  function cacheUrlKey(rawUrl) {
+    try {
+      const url = new URL(String(rawUrl || '').trim(), window.location.href);
+      url.hash = '';
+      return url.toString();
+    } catch (_) { return String(rawUrl || '').trim(); }
+  }
+
+  function estimateBookBytes(value) {
+    if (!value || !Array.isArray(value.blocks)) return 0;
+    return value.blocks.reduce((total, block) => total + String(block.html || '').length + String(block.text || '').length + 96, 256);
+  }
+
+  function openBookCache() {
+    if (!('indexedDB' in window)) return Promise.reject(new Error('IndexedDB is unavailable.'));
+    if (!bookCacheDbPromise) {
+      bookCacheDbPromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(CACHE_DB_NAME, 1);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(CACHE_STORE_NAME)) {
+            const store = db.createObjectStore(CACHE_STORE_NAME, { keyPath: 'key' });
+            store.createIndex('aliases', 'aliases', { unique: false, multiEntry: true });
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('Could not open local book storage.'));
+        request.onblocked = () => reject(new Error('Local book storage is blocked by another tab.'));
+      }).catch(error => {
+        bookCacheDbPromise = null;
+        throw error;
+      });
+    }
+    return bookCacheDbPromise;
+  }
+
+  async function getCachedBook(rawUrl) {
+    const key = cacheUrlKey(rawUrl);
+    const memory = memoryBookCache.get(key);
+    if (memory) return memory;
+    try {
+      const db = await openBookCache();
+      const record = await new Promise((resolve, reject) => {
+        const transaction = db.transaction(CACHE_STORE_NAME, 'readonly');
+        const store = transaction.objectStore(CACHE_STORE_NAME);
+        let result = null;
+        const direct = store.get(key);
+        direct.onsuccess = () => {
+          if (direct.result) result = direct.result;
+          else {
+            const alias = store.index('aliases').get(key);
+            alias.onsuccess = () => { result = alias.result || null; };
+          }
+        };
+        transaction.oncomplete = () => resolve(result);
+        transaction.onerror = () => reject(transaction.error || new Error('Could not read local book storage.'));
+        transaction.onabort = () => reject(transaction.error || new Error('Local book storage read was interrupted.'));
+      });
+      if (record?.book) {
+        const cached = { book: record.book, cachedAt: record.cachedAt || 0 };
+        for (const alias of record.aliases || []) memoryBookCache.set(alias, cached);
+        memoryBookCache.set(record.key, cached);
+        return cached;
+      }
+    } catch (_) { /* Browser storage can be disabled; the reader must still work. */ }
+    return memoryBookCache.get(key) || null;
+  }
+
+  async function cacheBook(rawUrl, value) {
+    if (!value || !Array.isArray(value.blocks)) return false;
+    const requestedKey = cacheUrlKey(rawUrl);
+    const sourceKey = cacheUrlKey(value.sourceUrl || rawUrl);
+    const size = estimateBookBytes(value);
+    if (!sourceKey || size > CACHE_MAX_ESTIMATED_BYTES) return false;
+    const cached = { book: value, cachedAt: Date.now() };
+    memoryBookCache.set(requestedKey, cached);
+    memoryBookCache.set(sourceKey, cached);
+    if (size < 1) return false;
+
+    try {
+      const db = await openBookCache();
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction(CACHE_STORE_NAME, 'readwrite');
+        const store = transaction.objectStore(CACHE_STORE_NAME);
+        const existingRequest = store.get(sourceKey);
+        existingRequest.onsuccess = () => {
+          let existing = existingRequest.result || null;
+          const writeRecord = record => {
+            const aliases = Array.from(new Set([...(record?.aliases || []), requestedKey, sourceKey].filter(Boolean)));
+            const recordKey = sourceKey;
+            const oldKey = record?.key;
+            const nextRecord = { key: recordKey, aliases, book: value, cachedAt: Date.now(), estimatedBytes: size };
+            const write = store.put(nextRecord);
+            write.onsuccess = () => {
+              if (oldKey && oldKey !== recordKey) store.delete(oldKey);
+              const all = store.getAll();
+              all.onsuccess = () => {
+                const records = all.result || [];
+                let total = records.reduce((sum, item) => sum + (item.estimatedBytes || 0), 0);
+                const removable = records.filter(item => item.key !== recordKey).sort((a, b) => (a.cachedAt || 0) - (b.cachedAt || 0));
+                let count = records.length;
+                for (const item of removable) {
+                  if (count <= CACHE_MAX_BOOKS && total <= CACHE_MAX_ESTIMATED_BYTES) break;
+                  store.delete(item.key);
+                  count -= 1;
+                  total -= item.estimatedBytes || 0;
+                }
+              };
+            };
+          };
+          if (existing) { writeRecord(existing); return; }
+          const aliasRequest = store.index('aliases').get(requestedKey);
+          aliasRequest.onsuccess = () => writeRecord(aliasRequest.result || null);
+        };
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error('Could not save the book locally.'));
+        transaction.onabort = () => reject(transaction.error || new Error('Local book save was interrupted.'));
+      });
+      return true;
+    } catch (_) {
+      // The in-memory copy still avoids repeat parsing in this tab if IndexedDB is unavailable.
+      return false;
+    }
+  }
+
+  function setImportStatus(message) {
+    const element = $('#importStatus');
+    if (!element) return;
+    element.textContent = message || '';
+    element.classList.toggle('show', Boolean(message));
+  }
+
+  function setImportBusy(busy, label = 'Fetching…') {
+    const button = $('#importButton');
+    button.disabled = Boolean(busy);
+    button.querySelector('.import-button-text').textContent = busy ? label : 'Fetch book';
+  }
+
+  function scheduleIdleWork(callback) {
+    if ('requestIdleCallback' in window) window.requestIdleCallback(callback, { timeout: 90 });
+    else window.setTimeout(callback, 0);
+  }
+
+  function resetBookIndexes() {
+    blockIndexById = new Map();
+    (book?.blocks || []).forEach((block, index) => blockIndexById.set(safeId(block.id || `block-${index}`), index));
+    chapterMarkers = (book?.chapters || []).map(chapter => ({
+      id: chapter.id,
+      index: blockIndexById.get(safeId(chapter.id)) ?? -1
+    })).filter(item => item.index >= 0).sort((a, b) => a.index - b.index);
+  }
+
+  function getChapterForBlockId(blockId) {
+    const blockIndex = blockIndexById.get(safeId(blockId));
+    if (blockIndex == null) return null;
+    let low = 0, high = chapterMarkers.length - 1, found = null;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      if (chapterMarkers[middle].index <= blockIndex) {
+        found = chapterMarkers[middle];
+        low = middle + 1;
+      } else high = middle - 1;
+    }
+    return found;
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator) || !/^https?:$/.test(window.location.protocol)) return;
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* offline shell is an enhancement, not a requirement */ });
+  }
 
   function getLibrary() { return safeParse(STORAGE.library, []); }
   function getBookmarks() { return safeParse(STORAGE.bookmarks, []); }
@@ -90,7 +297,7 @@
   }
 
   function updateSetting(key, value) {
-    settings[key] = value;
+    settings = normalizeSettings({ ...settings, [key]: value });
     save(STORAGE.settings, settings);
     applySettings();
   }
@@ -160,58 +367,155 @@
 
   async function loadBook(rawUrl, options = {}) {
     const url = titleCase(rawUrl);
-    if (!url) { toast('Paste a Project Gutenberg link first.', false); $('#bookUrl').focus(); return; }
+    if (!url) { toast('Paste a Project Gutenberg link first.', false); $('#bookUrl').focus(); return null; }
     if (!/^https:\/\/(?:[a-z0-9-]+\.)*gutenberg\.org\//i.test(url)) {
       showError('For safety, Folio imports secure HTTPS links hosted on gutenberg.org or its subdomains.');
       toast('Enter a secure Project Gutenberg URL.', false);
-      return;
+      return null;
     }
+
+    const requestId = ++loadGeneration;
+    setImportBusy(true, 'Opening…');
+    let cached = null;
+    try { cached = await getCachedBook(url); } catch (_) { cached = null; }
+    if (requestId !== loadGeneration) return null;
+
+    if (cached?.book && !options.forceRefresh) {
+      book = cached.book;
+      currentBlockId = '';
+      currentBlockIndex = 0;
+      currentSection = '';
+      $('#bookUrl').value = book.sourceUrl || url;
+      document.title = `${book.title} — Folio Reader`;
+      const renderPromise = renderBook();
+      upsertLibrary(book);
+      renderSidebarBook();
+      closeModal(false);
+      isLoading = false;
+      setImportBusy(false);
+      const age = Math.max(0, Date.now() - (cached.cachedAt || 0));
+      setImportStatus('Saved on this device · available offline');
+      if (!options.initial && !options.keepPosition) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        toast(`Opened saved copy of “${book.title}”.`);
+      } else {
+        const savedPosition = getPositions()[book.sourceUrl];
+        if (savedPosition && savedPosition.scrollY > 250) {
+          renderPromise.then(() => {
+            if (requestId === loadGeneration && book?.sourceUrl === cached.book.sourceUrl) {
+              window.requestAnimationFrame(() => window.scrollTo({ top: savedPosition.scrollY, behavior: 'instant' }));
+            }
+          });
+        } else window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+      if (age > CACHE_REFRESH_AFTER_MS && navigator.onLine) refreshCachedBook(url);
+      return book;
+    }
+
     isLoading = true;
-    $('#importButton').disabled = true;
-    $('#importButton').querySelector('.import-button-text').textContent = 'Fetching…';
+    setImportBusy(true, 'Fetching…');
+    setImportStatus('');
     showLoading();
     if (options.initial) $('#bookTitle').textContent = 'Opening your reading room…';
     try {
       const response = await fetch(`/api/book?url=${encodeURIComponent(url)}`, { headers: { 'Accept': 'application/json' } });
       let result;
-      try { result = await response.json(); } catch (_) { throw new Error('The server returned an unreadable response. Restart Folio and try again.'); }
+      try { result = await response.json(); } catch (_) { throw new Error('The server returned an unreadable response. Try again when you are online.'); }
       if (!response.ok || !result.ok || !result.book) throw new Error(result.error || 'The book could not be imported.');
+      if (requestId !== loadGeneration) return null;
       book = result.book;
       currentBlockId = '';
       currentBlockIndex = 0;
       currentSection = '';
       $('#bookUrl').value = book.sourceUrl || url;
       document.title = `${book.title} — Folio Reader`;
-      renderBook();
+      const renderPromise = renderBook();
       upsertLibrary(book);
       renderSidebarBook();
       closeModal(false);
       isLoading = false;
-      $('#importButton').disabled = false;
-      $('#importButton').querySelector('.import-button-text').textContent = 'Fetch book';
+      setImportBusy(false);
+      setImportStatus('Saving a local copy for faster next time…');
+      void cacheBook(url, book).then(saved => {
+        if (book && cacheUrlKey(book.sourceUrl) === cacheUrlKey(result.book.sourceUrl)) {
+          setImportStatus(saved ? 'Saved on this device · available offline' : 'Opened successfully · local caching unavailable');
+        }
+      });
       const savedPosition = getPositions()[book.sourceUrl];
       if (!options.initial && !options.keepPosition) {
         window.scrollTo({ top: 0, behavior: 'instant' });
         toast(`Opened “${book.title}”.`);
       } else if (savedPosition && savedPosition.scrollY > 250) {
-        window.requestAnimationFrame(() => window.scrollTo({ top: savedPosition.scrollY, behavior: 'instant' }));
-        toast('Restored your last reading position.');
-      } else {
-        window.scrollTo({ top: 0, behavior: 'instant' });
-      }
+        renderPromise.then(() => {
+          if (requestId === loadGeneration && book?.sourceUrl === result.book.sourceUrl) {
+            window.requestAnimationFrame(() => window.scrollTo({ top: savedPosition.scrollY, behavior: 'instant' }));
+          }
+        });
+      } else window.scrollTo({ top: 0, behavior: 'instant' });
       return book;
     } catch (error) {
+      if (requestId !== loadGeneration) return null;
       isLoading = false;
-      $('#importButton').disabled = false;
-      $('#importButton').querySelector('.import-button-text').textContent = 'Fetch book';
+      setImportBusy(false);
+      // Check once more in case the book was saved by another tab while this request was running.
+      const fallback = await getCachedBook(url).catch(() => null);
+      if (fallback?.book) {
+        book = fallback.book;
+        currentBlockId = '';
+        currentBlockIndex = 0;
+        currentSection = '';
+        $('#bookUrl').value = book.sourceUrl || url;
+        document.title = `${book.title} — Folio Reader`;
+        renderBook();
+        upsertLibrary(book);
+        renderSidebarBook();
+        setImportStatus('Opened saved copy · network unavailable');
+        if (!options.keepPosition) window.scrollTo({ top: 0, behavior: 'instant' });
+        toast('Opened the saved copy because the network fetch failed.', false);
+        return book;
+      }
       showError(error?.message || 'The book could not be imported.');
       if (!options.initial) toast('Could not fetch that book.', false);
       return null;
     }
   }
 
+  async function refreshCachedBook(url) {
+    try {
+      const response = await fetch(`/api/book?url=${encodeURIComponent(url)}`, { headers: { 'Accept': 'application/json' } });
+      if (!response.ok) return;
+      const result = await response.json();
+      if (result?.ok && result.book) await cacheBook(url, result.book);
+    } catch (_) { /* The saved copy remains available if refreshing fails. */ }
+  }
+
+  function renderBlockMarkup(block, index, isFirstParagraph = false) {
+    const id = safeId(block.id || `block-${index}`);
+    if (block.type === 'chapter') {
+      const label = block.label || 'Chapter';
+      const title = block.title || '';
+      return `<section class="chapter-block" id="${id}" data-block-id="${id}"><div class="chapter-label">${escapeHtml(label)}</div>${title ? `<h2 class="chapter-title">${block.titleHtml || escapeHtml(title)}</h2>` : `<h2 class="chapter-title">${escapeHtml(label)}</h2>`}</section>`;
+    }
+    if (block.type === 'heading') {
+      const level = Math.min(4, Math.max(1, Number(block.level) || 2));
+      return `<h${level} id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</h${level}>`;
+    }
+    if (block.type === 'paragraph') return `<p class="paragraph${isFirstParagraph ? ' first-paragraph' : ''}" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`;
+    if (block.type === 'blockquote') return `<blockquote id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</blockquote>`;
+    if (block.type === 'pre') return `<pre id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</pre>`;
+    if (block.type === 'list-item') return `<div class="list-item" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</div>`;
+    if (block.type === 'caption') return `<p class="image-caption" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`;
+    if (block.type === 'image') return `<figure id="${id}" data-block-id="${id}"><img loading="lazy" decoding="async" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Book illustration')}"><figcaption class="image-caption">${escapeHtml(block.alt || '')}</figcaption></figure>`;
+    return '';
+  }
+
   function renderBook() {
-    if (!book) return;
+    if (!book) return Promise.resolve();
+    if (resolveActiveRender) resolveActiveRender();
+    let resolveThisRender;
+    const completion = new Promise(resolve => { resolveThisRender = resolve; });
+    resolveActiveRender = resolveThisRender;
+    currentRenderPromise = completion;
     $('#loadingState').hidden = true;
     $('#bookIntro').hidden = false;
     $('#readerToolbar').hidden = false;
@@ -231,65 +535,67 @@
     $('#sidebarBookTitle').textContent = prettyTitle;
     $('#sidebarBookAuthor').textContent = book.author || 'Project Gutenberg edition';
     $('#sidebarCoverTitle').innerHTML = escapeHtml(prettyTitle.toUpperCase()).replace(/\s+/g, '<br>');
-    if (prettyTitle.length > 31) $('#sidebarCoverTitle').style.fontSize = '6px';
-    else $('#sidebarCoverTitle').style.fontSize = '7px';
+    $('#sidebarCoverTitle').style.fontSize = prettyTitle.length > 31 ? '6px' : '7px';
 
+    resetBookIndexes();
     const blocks = Array.isArray(book.blocks) ? book.blocks : [];
-    const output = [];
+    const firstParagraphIndices = new Set();
     let nextParagraphIsFirst = true;
-    for (const block of blocks) {
-      const id = safeId(block.id || `block-${output.length}`);
-      if (block.type === 'chapter') {
-        const label = block.label || 'Chapter';
-        const title = block.title || '';
-        output.push(`<section class="chapter-block" id="${id}" data-block-id="${id}"><div class="chapter-label">${escapeHtml(label)}</div>${title ? `<h2 class="chapter-title">${block.titleHtml || escapeHtml(title)}</h2>` : `<h2 class="chapter-title">${escapeHtml(label)}</h2>`}</section>`);
-        nextParagraphIsFirst = true;
-        continue;
-      }
-      if (block.type === 'heading') {
-        const level = Math.min(4, Math.max(1, Number(block.level) || 2));
-        output.push(`<h${level} id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</h${level}>`);
-        nextParagraphIsFirst = true;
-        continue;
-      }
-      if (block.type === 'paragraph') {
-        output.push(`<p class="paragraph${nextParagraphIsFirst ? ' first-paragraph' : ''}" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`);
+    blocks.forEach((block, blockIndex) => {
+      if (block.type === 'chapter' || block.type === 'heading') nextParagraphIsFirst = true;
+      else if (block.type === 'paragraph') {
+        if (nextParagraphIsFirst) firstParagraphIndices.add(blockIndex);
         nextParagraphIsFirst = false;
-        continue;
+      } else if (block.type === 'blockquote' || block.type === 'pre') nextParagraphIsFirst = true;
+      else if (block.type === 'list-item') nextParagraphIsFirst = false;
+      else if (block.type === 'image') nextParagraphIsFirst = true;
+    });
+    const article = $('#readingContent');
+    const generation = ++renderGeneration;
+    article.replaceChildren();
+    article.setAttribute('aria-busy', 'true');
+    renderedBlockElements = [];
+    let index = 0;
+    const batchSize = 110;
+
+    // Paint an initial slice immediately, then append smaller slices during idle time.
+    // This avoids a single huge innerHTML operation freezing lower-powered phones.
+    const appendBatch = () => {
+      if (generation !== renderGeneration) {
+        resolveThisRender();
+        return;
       }
-      if (block.type === 'blockquote') {
-        output.push(`<blockquote id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</blockquote>`);
-        nextParagraphIsFirst = true;
-        continue;
+      const end = Math.min(blocks.length, index + batchSize);
+      const markup = blocks.slice(index, end).map((block, offset) => {
+        const blockIndex = index + offset;
+        return renderBlockMarkup(block, blockIndex, firstParagraphIndices.has(blockIndex));
+      }).filter(Boolean).join('\n');
+      if (markup) {
+        const template = document.createElement('template');
+        template.innerHTML = markup;
+        const newElements = Array.from(template.content.querySelectorAll('[data-block-id]'));
+        article.append(template.content);
+        renderedBlockElements.push(...newElements);
       }
-      if (block.type === 'pre') {
-        output.push(`<pre id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</pre>`);
-        nextParagraphIsFirst = true;
-        continue;
+      index = end;
+      if (index < blocks.length) scheduleIdleWork(appendBatch);
+      else {
+        article.setAttribute('aria-busy', 'false');
+        updateProgress();
+        if (resolveActiveRender === resolveThisRender) resolveActiveRender = null;
+        resolveThisRender();
       }
-      if (block.type === 'list-item') {
-        output.push(`<div class="list-item" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</div>`);
-        nextParagraphIsFirst = false;
-        continue;
-      }
-      if (block.type === 'caption') {
-        output.push(`<p class="image-caption" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`);
-        continue;
-      }
-      if (block.type === 'image') {
-        output.push(`<figure id="${id}" data-block-id="${id}"><img loading="lazy" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Book illustration')}"><figcaption class="image-caption">${escapeHtml(block.alt || '')}</figcaption></figure>`);
-        nextParagraphIsFirst = true;
-      }
-    }
-    $('#readingContent').innerHTML = output.join('\n');
+    };
+
     renderToc($('#tocNav'));
     renderSidebarBook();
     renderChapterNavigation();
     updateSavedCount();
     applySettings();
-    updateProgress();
     $('#saveBookButton').classList.toggle('saved', isBookSaved(book.sourceUrl));
     $('#saveBookButton').querySelector('span').textContent = isBookSaved(book.sourceUrl) ? 'Saved to library' : 'Save to library';
+    appendBatch();
+    return completion;
   }
 
   function getChapterTitle(chapter) {
@@ -354,12 +660,9 @@
   }
 
   function getCurrentSectionForId(id) {
-    if (!book) return '';
-    const chapter = (book.chapters || []).filter(item => {
-      const node = document.getElementById(safeId(item.id));
-      const target = document.getElementById(safeId(id));
-      return node && target && (node === target || (node.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING));
-    }).slice(-1)[0];
+    const marker = getChapterForBlockId(id);
+    if (!marker) return 'Opening pages';
+    const chapter = (book?.chapters || []).find(item => safeId(item.id) === safeId(marker.id));
     return chapter ? getChapterTitle(chapter) : 'Opening pages';
   }
 
@@ -373,21 +676,27 @@
     $('#sidebarProgressText').textContent = `${Math.round(progress)}%`;
 
     const targetY = 165;
-    const candidates = $$('[data-block-id]', $('#readingContent'));
+    // Binary-search the rendered anchors instead of measuring every paragraph on each scroll frame.
+    const candidates = renderedBlockElements;
     let current = null;
-    for (const element of candidates) {
-      if (element.getBoundingClientRect().top <= targetY) current = element;
-      else break;
+    let low = 0, high = candidates.length - 1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      const candidate = candidates[middle];
+      if (candidate.getBoundingClientRect().top <= targetY) {
+        current = candidate;
+        low = middle + 1;
+      } else high = middle - 1;
     }
     if (!current && candidates.length) current = candidates[0];
     if (current) {
       const changed = current.id !== currentBlockId;
       currentBlockId = current.id;
-      currentBlockIndex = Math.max(0, book.blocks.findIndex(block => safeId(block.id) === currentBlockId));
+      currentBlockIndex = blockIndexById.get(safeId(currentBlockId)) ?? 0;
       if (changed) {
         currentSection = getCurrentSectionForId(currentBlockId);
         $('#currentSectionLabel').textContent = currentSection;
-        markActiveToc((book.chapters || []).find(c => c.id === currentBlockId)?.id || nearestChapterId(currentBlockId));
+        markActiveToc(nearestChapterId(currentBlockId));
         renderChapterNavigation();
       }
     }
@@ -401,16 +710,7 @@
   }
 
   function nearestChapterId(blockId) {
-    if (!book) return '';
-    const target = document.getElementById(safeId(blockId));
-    if (!target) return '';
-    let found = '';
-    for (const chapter of (book.chapters || [])) {
-      const node = document.getElementById(safeId(chapter.id));
-      if (node && (node === target || node.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) found = chapter.id;
-      else if (node) break;
-    }
-    return found;
+    return getChapterForBlockId(blockId)?.id || '';
   }
 
   function upsertLibrary(newBook) {
@@ -506,11 +806,12 @@
       const loaded = await loadBook(item.url, { keepPosition: true });
       if (!loaded) return;
     }
+    await currentRenderPromise;
     window.setTimeout(() => {
       const target = item.blockId && document.getElementById(safeId(item.blockId));
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       else window.scrollTo({ top: item.scrollY || 0, behavior: 'smooth' });
-    }, 80);
+    }, 20);
   }
 
   function makeSnippet(text, query) {
@@ -552,11 +853,8 @@
       return;
     }
     results.innerHTML = found.map((block, index) => {
-      const containingChapter = (book.chapters || []).filter(ch => {
-        const currentIdx = book.blocks.findIndex(b => b.id === block.id);
-        const chapterIdx = book.blocks.findIndex(b => b.id === ch.id);
-        return chapterIdx >= 0 && chapterIdx <= currentIdx;
-      }).slice(-1)[0];
+      const containingMarker = getChapterForBlockId(block.id);
+      const containingChapter = containingMarker ? (book.chapters || []).find(ch => safeId(ch.id) === safeId(containingMarker.id)) : null;
       const label = containingChapter ? getChapterTitle(containingChapter) : (block.type === 'heading' ? block.text : 'Opening pages');
       return `<button type="button" class="search-result" data-search-jump="${safeId(block.id)}"><span class="search-result-head"><span class="search-result-section">${escapeHtml(label)}</span><span class="search-result-count">Match ${index + 1}</span></span><span class="search-result-snippet">${makeSnippet(block.text, q)}</span></button>`;
     }).join('');
@@ -564,8 +862,16 @@
 
   function jumpToId(id, smooth = true) {
     if (!id) return;
-    const element = document.getElementById(safeId(id));
-    if (!element) { toast('That location is not available in this edition.', false); return; }
+    const targetId = safeId(id);
+    const element = document.getElementById(targetId);
+    if (!element) {
+      if (book && blockIndexById.has(targetId) && $('#readingContent').getAttribute('aria-busy') === 'true') {
+        currentRenderPromise.then(() => jumpToId(targetId, smooth));
+        return;
+      }
+      toast('That location is not available in this edition.', false);
+      return;
+    }
     closeModal(false);
     element.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant', block: 'start' });
   }
@@ -693,10 +999,12 @@
   }
 
   function startup() {
+    save(STORAGE.settings, settings);
     applySettings();
     bindEvents();
     createSidebarRestoreButton();
     renderToc($('#tocNav'));
+    registerServiceWorker();
     loadBook(DEFAULT_URL, { initial: true });
   }
 

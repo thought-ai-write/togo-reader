@@ -1,0 +1,10 @@
+{
+  "name": "Folio Reader",
+  "short_name": "Folio",
+  "description": "A fast, customizable Project Gutenberg reader with offline book storage.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#f7f5ef",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
