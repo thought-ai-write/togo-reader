@@ -1,11 +1,11 @@
 {
   "name": "folio-reader",
-  "version": "1.3.0",
+  "version": "1.10.1",
   "private": true,
-  "description": "A responsive Project Gutenberg reader deployable to Netlify",
+  "description": "A responsive Gutenberg and PDF reader deployable to Netlify",
   "scripts": {
     "start": "python server.py",
-    "test": "python -m unittest discover -s tests -v && node --test netlify/functions/book_test.mjs",
-    "check": "node --check public/app.js && node --check netlify/functions/book.mjs && python -m py_compile server.py"
+    "test": "python -m unittest discover -s tests -v && node --test netlify/functions/book_test.mjs netlify/functions/pdfjs_test.mjs tests/pdf_reader_smoke_test.mjs tests/progress_smoke_test.mjs tests/discover_smoke_test.mjs tests/study_desk_smoke_test.mjs",
+    "check": "node --check public/app.js && node --check public/pdf-reader.js && node --check netlify/functions/book.mjs && node --check netlify/functions/pdfjs.mjs && node --check tests/pdf_reader_smoke_test.mjs && node --check tests/progress_smoke_test.mjs && node --check tests/discover_smoke_test.mjs && node --check tests/study_desk_smoke_test.mjs && node --check public/progress.js && node --check public/study-desk.js && python -m py_compile server.py"
   }
 }

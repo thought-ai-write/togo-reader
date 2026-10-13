@@ -61,6 +61,9 @@
   let lastPositionWrite = 0;
   let activeModal = null;
   let pendingSearch = '';
+  let htmlSearchMatches = [];
+  let htmlSearchMatchIndex = -1;
+  let htmlDiscoverOrigin = null;
   let showOnlySaved = false;
   let renderGeneration = 0;
   let loadGeneration = 0;
@@ -83,7 +86,9 @@
     search: $('#searchModal'),
     contents: $('#contentsModal'),
     library: $('#libraryModal'),
-    bookmarks: $('#bookmarksModal')
+    bookmarks: $('#bookmarksModal'),
+    progress: $('#progressModal'),
+    study: $('#studyDeskModal')
   };
 
   function cacheUrlKey(rawUrl) {
@@ -312,8 +317,16 @@
     document.body.classList.add('modal-open');
     if (name === 'library') renderLibrary();
     if (name === 'bookmarks') renderBookmarks();
-    if (name === 'contents') renderToc($('#modalToc'), true);
+    if (name === 'progress') window.FolioProgress?.renderDashboard();
+    if (name === 'study') window.FolioStudyDesk?.render();
+    if (name === 'contents') {
+      htmlDiscoverOrigin = null; $('#discoverReturnWrap').hidden = true;
+      renderToc($('#modalToc'), true);
+      renderHtmlSkim();
+      setHtmlDiscoverTab('outline');
+    }
     if (name === 'search') {
+      htmlDiscoverOrigin = null; $('#discoverReturnWrap').hidden = true;
       renderSearchResults(pendingSearch);
       window.setTimeout(() => $('#searchInput').focus(), 40);
     }
@@ -374,6 +387,11 @@
       return null;
     }
 
+    try { localStorage.setItem('folio-last-reader-mode-v1', 'html'); } catch (_) { /* storage is optional */ }
+    if (!book || cacheUrlKey(book.sourceUrl) !== cacheUrlKey(url)) {
+      htmlDiscoverOrigin = null; htmlSearchMatches = []; htmlSearchMatchIndex = -1;
+      $('#discoverReturnWrap').hidden = true; $('#searchMatchNavigator').hidden = true;
+    }
     const requestId = ++loadGeneration;
     setImportBusy(true, 'Opening…');
     let cached = null;
@@ -386,7 +404,8 @@
       currentBlockIndex = 0;
       currentSection = '';
       $('#bookUrl').value = book.sourceUrl || url;
-      document.title = `${book.title} — Folio Reader`;
+      window.folioHtmlTitle = `${book.title} — Folio Reader`;
+      if (!document.body.classList.contains('pdf-mode')) document.title = window.folioHtmlTitle;
       const renderPromise = renderBook();
       upsertLibrary(book);
       renderSidebarBook();
@@ -428,7 +447,8 @@
       currentBlockIndex = 0;
       currentSection = '';
       $('#bookUrl').value = book.sourceUrl || url;
-      document.title = `${book.title} — Folio Reader`;
+      window.folioHtmlTitle = `${book.title} — Folio Reader`;
+      if (!document.body.classList.contains('pdf-mode')) document.title = window.folioHtmlTitle;
       const renderPromise = renderBook();
       upsertLibrary(book);
       renderSidebarBook();
@@ -465,7 +485,8 @@
         currentBlockIndex = 0;
         currentSection = '';
         $('#bookUrl').value = book.sourceUrl || url;
-        document.title = `${book.title} — Folio Reader`;
+        window.folioHtmlTitle = `${book.title} — Folio Reader`;
+      if (!document.body.classList.contains('pdf-mode')) document.title = window.folioHtmlTitle;
         renderBook();
         upsertLibrary(book);
         renderSidebarBook();
@@ -539,6 +560,14 @@
 
     resetBookIndexes();
     const blocks = Array.isArray(book.blocks) ? book.blocks : [];
+    const savedReadingPosition = getPositions()[book.sourceUrl] || {};
+    window.FolioProgress?.setBook({
+      id: book.sourceUrl, url: book.sourceUrl, title: prettyTitle, author: book.author || '', type: 'html',
+      progress: Number(savedReadingPosition.progress) || 0,
+      position: Number(savedReadingPosition.position) || 0,
+      total: blocks.length,
+      positionLabel: savedReadingPosition.section || (savedReadingPosition.progress ? 'Resume reading' : 'Beginning of book')
+    });
     const firstParagraphIndices = new Set();
     let nextParagraphIsFirst = true;
     blocks.forEach((block, blockIndex) => {
@@ -617,6 +646,118 @@
       return `<button class="toc-item" type="button" data-jump-id="${safeId(chapter.id)}"><span class="toc-number">${ordinal}</span><span class="toc-title">${escapeHtml(title)}</span><svg class="toc-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>`;
     }).join('');
     if (currentBlockId) markActiveToc(currentBlockId);
+  }
+
+  function blockPlainText(block) {
+    if (!block) return '';
+    const source = block.text || block.html || '';
+    return String(source).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, ' ').trim();
+  }
+
+  function firstSentence(text, maxLength = 230) {
+    const normalized = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!normalized) return 'No text preview is available for this section.';
+    const match = normalized.match(/^.{12,}?[.!?](?=\s|$)/);
+    const sentence = (match ? match[0] : normalized).replace(/\s+/g, ' ').trim();
+    return sentence.length > maxLength ? `${sentence.slice(0, maxLength - 1).trimEnd()}…` : sentence;
+  }
+
+  function buildHtmlDiscoverItems() {
+    if (!book || !Array.isArray(book.blocks)) return [];
+    const blocks = book.blocks;
+    const candidates = [];
+    const addCandidate = (id, title, index, type = 'section') => {
+      if (!id || index < 0) return;
+      let excerpt = '';
+      for (let i = index + 1; i < Math.min(blocks.length, index + 16); i++) {
+        const block = blocks[i];
+        if (i > index && ['chapter', 'heading'].includes(block.type)) break;
+        if (['paragraph', 'blockquote', 'list-item'].includes(block.type)) {
+          excerpt = blockPlainText(block);
+          if (excerpt.length > 25) break;
+        }
+      }
+      candidates.push({ id, title: String(title || 'Untitled section').replace(/\s+/g, ' ').trim(), index, excerpt: firstSentence(excerpt), type });
+    };
+    const headings = (book.chapters || []).map(chapter => ({
+      id: chapter.id,
+      title: getChapterTitle(chapter),
+      index: blockIndexById.get(safeId(chapter.id)) ?? blocks.findIndex(block => safeId(block.id) === safeId(chapter.id)),
+      type: 'chapter'
+    })).filter(item => item.index >= 0);
+    if (headings.length) headings.forEach(item => addCandidate(item.id, item.title, item.index, item.type));
+    else {
+      blocks.forEach((block, index) => {
+        if (block.type === 'heading' || block.type === 'chapter') addCandidate(block.id, blockPlainText(block) || block.title || block.label, index, block.type);
+      });
+    }
+    if (!candidates.length) {
+      // For books without detected headings, provide safe, navigable starting points every
+      // few content blocks rather than pretending the document has a real chapter structure.
+      const stride = Math.max(8, Math.ceil(blocks.length / 35));
+      for (let index = 0; index < blocks.length; index += stride) {
+        const block = blocks[index];
+        if (!block || !['paragraph', 'blockquote'].includes(block.type)) continue;
+        candidates.push({ id: block.id, title: `Reading point ${candidates.length + 1}`, index, excerpt: firstSentence(blockPlainText(block)), type: 'reading-point' });
+      }
+    }
+    return candidates;
+  }
+
+  function renderHtmlSkim() {
+    const container = $('#modalSkim');
+    if (!container) return;
+    if (!book) { container.innerHTML = '<div class="discover-empty">Open a book to build a skim guide.</div>'; return; }
+    const items = buildHtmlDiscoverItems();
+    if (!items.length) {
+      container.innerHTML = '<div class="discover-empty">No navigable sections were detected in this edition.</div>';
+      return;
+    }
+    container.innerHTML = `<div class="discover-skim-intro"><strong>${items.length} reading points</strong><span>Headings and opening sentences · jump to any point</span></div>` + items.map((item, index) => `
+      <button type="button" class="discover-skim-item" data-jump-id="${safeId(item.id)}">
+        <span class="discover-skim-index">${String(index + 1).padStart(2, '0')}</span>
+        <span class="discover-skim-copy"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.excerpt)}</span></span>
+        <span class="discover-source-link">Go ↗</span>
+      </button>`).join('');
+  }
+
+  function setHtmlDiscoverTab(tab) {
+    const selected = tab === 'skim' ? 'skim' : 'outline';
+    $$('[data-html-discover-tab]').forEach(button => {
+      const active = button.dataset.htmlDiscoverTab === selected;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', String(active));
+    });
+    $('#modalToc').hidden = selected !== 'outline';
+    $('#modalSkim').hidden = selected !== 'skim';
+  }
+
+  function captureHtmlDiscoverOrigin() {
+    if (!book) return;
+    if (!htmlDiscoverOrigin || htmlDiscoverOrigin.url !== book.sourceUrl) {
+      htmlDiscoverOrigin = { url: book.sourceUrl, scrollY: window.scrollY, blockId: currentBlockId };
+    }
+    $('#discoverReturnWrap').hidden = false;
+    $('#discoverReturnButton').textContent = '↶ Return to previous place';
+  }
+
+  function renderSearchMatchNavigator() {
+    const host = $('#searchMatchNavigator');
+    if (!host || document.body.classList.contains('pdf-mode')) return;
+    const visible = htmlSearchMatches.length > 0 && htmlSearchMatchIndex >= 0;
+    host.hidden = !visible;
+    if (visible) $('#searchMatchCounter').textContent = `Passage ${htmlSearchMatchIndex + 1} of ${htmlSearchMatches.length}`;
+    host.dataset.owner = 'html';
+  }
+
+  function navigateHtmlSearchMatch(index, captureOrigin = false) {
+    if (!htmlSearchMatches.length) return;
+    htmlSearchMatchIndex = (index + htmlSearchMatches.length) % htmlSearchMatches.length;
+    const block = htmlSearchMatches[htmlSearchMatchIndex];
+    if (captureOrigin) captureHtmlDiscoverOrigin();
+    renderSearchMatchNavigator();
+    closeModal(false);
+    jumpToId(block.id, true, { closeModal: false });
   }
 
   function markActiveToc(id) {
@@ -704,8 +845,9 @@
     if (now - lastPositionWrite > 1200) {
       lastPositionWrite = now;
       const positions = getPositions();
-      positions[book.sourceUrl] = { scrollY: window.scrollY, progress, blockId: currentBlockId, updatedAt: now };
+      positions[book.sourceUrl] = { scrollY: window.scrollY, progress, blockId: currentBlockId, position: currentBlockIndex + 1, total: book.blocks?.length || 0, section: currentSection, updatedAt: now };
       save(STORAGE.positions, positions);
+      window.FolioProgress?.updatePosition({ progress, position: currentBlockIndex + 1, total: book.blocks?.length || 0, positionLabel: currentSection || 'Reading' });
     }
   }
 
@@ -829,6 +971,10 @@
   function renderSearchResults(query) {
     const results = $('#searchResults');
     const q = String(query || '').trim();
+    htmlSearchMatches = [];
+    htmlSearchMatchIndex = -1;
+    htmlDiscoverOrigin = null;
+    if ($('#searchMatchNavigator') && !document.body.classList.contains('pdf-mode')) $('#searchMatchNavigator').hidden = true;
     if (!q) {
       $('#searchMeta').textContent = 'Search across the imported text.';
       results.innerHTML = '<div class="search-empty">Try a name or phrase from the book.</div>';
@@ -847,6 +993,7 @@
       found.push(block);
       if (found.length >= 50) break;
     }
+    htmlSearchMatches = found;
     $('#searchMeta').textContent = found.length ? `${found.length}${found.length === 50 ? '+' : ''} matching passage${found.length === 1 ? '' : 's'} shown` : 'No matches found. Try a shorter phrase.';
     if (!found.length) {
       results.innerHTML = '<div class="search-empty">Nothing matched that phrase. Check the spelling or try a shorter word.</div>';
@@ -856,11 +1003,11 @@
       const containingMarker = getChapterForBlockId(block.id);
       const containingChapter = containingMarker ? (book.chapters || []).find(ch => safeId(ch.id) === safeId(containingMarker.id)) : null;
       const label = containingChapter ? getChapterTitle(containingChapter) : (block.type === 'heading' ? block.text : 'Opening pages');
-      return `<button type="button" class="search-result" data-search-jump="${safeId(block.id)}"><span class="search-result-head"><span class="search-result-section">${escapeHtml(label)}</span><span class="search-result-count">Match ${index + 1}</span></span><span class="search-result-snippet">${makeSnippet(block.text, q)}</span></button>`;
+      return `<button type="button" class="search-result" data-search-jump="${safeId(block.id)}" data-search-index="${index}"><span class="search-result-head"><span class="search-result-section">${escapeHtml(label)}</span><span class="search-result-count">Match ${index + 1}</span></span><span class="search-result-snippet">${makeSnippet(block.text, q)}</span></button>`;
     }).join('');
   }
 
-  function jumpToId(id, smooth = true) {
+  function jumpToId(id, smooth = true, options = {}) {
     if (!id) return;
     const targetId = safeId(id);
     const element = document.getElementById(targetId);
@@ -872,7 +1019,7 @@
       toast('That location is not available in this edition.', false);
       return;
     }
-    closeModal(false);
+    if (options.closeModal !== false) closeModal(false);
     element.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant', block: 'start' });
   }
 
@@ -910,6 +1057,9 @@
     $('#settingsOpenInline').addEventListener('click', () => openModal('settings'));
     $('#searchOpen').addEventListener('click', () => openModal('search'));
     $('#libraryOpen').addEventListener('click', () => openModal('library'));
+    $('#progressOpen').addEventListener('click', () => openModal('progress'));
+    $('#studyDeskOpen').addEventListener('click', () => window.FolioStudyDesk?.open() || openModal('study'));
+    $('#studyDeskInline').addEventListener('click', () => window.FolioStudyDesk?.open() || openModal('study')); 
     $('#libraryOpenSecondary').addEventListener('click', () => openModal('library'));
     $('#sidebarCollapse').addEventListener('click', () => {
       document.body.classList.add('sidebar-hidden');
@@ -941,6 +1091,32 @@
       pendingSearch = $('#searchInput').value;
       renderSearchResults(pendingSearch);
     });
+    $$('[data-html-discover-tab]').forEach(button => button.addEventListener('click', () => setHtmlDiscoverTab(button.dataset.htmlDiscoverTab)));
+    $('#discoverReturnButton').addEventListener('click', () => {
+      if (document.body.classList.contains('pdf-mode')) {
+        window.dispatchEvent(new CustomEvent('folio:discover-return-pdf'));
+        return;
+      }
+      const origin = htmlDiscoverOrigin;
+      $('#discoverReturnWrap').hidden = true;
+      htmlDiscoverOrigin = null;
+      if (origin && book?.sourceUrl === origin.url) {
+        window.scrollTo({ top: Math.max(0, origin.scrollY || 0), behavior: 'smooth' });
+      }
+    });
+    $('#searchMatchPrevious').addEventListener('click', () => {
+      if (document.body.classList.contains('pdf-mode')) window.dispatchEvent(new CustomEvent('folio:pdf-search-navigate', { detail: { direction: -1 } }));
+      else navigateHtmlSearchMatch(htmlSearchMatchIndex - 1);
+    });
+    $('#searchMatchNext').addEventListener('click', () => {
+      if (document.body.classList.contains('pdf-mode')) window.dispatchEvent(new CustomEvent('folio:pdf-search-navigate', { detail: { direction: 1 } }));
+      else navigateHtmlSearchMatch(htmlSearchMatchIndex + 1);
+    });
+    $('#searchMatchClose').addEventListener('click', () => {
+      if (document.body.classList.contains('pdf-mode')) window.dispatchEvent(new CustomEvent('folio:pdf-search-close'));
+      $('#searchMatchNavigator').hidden = true;
+      htmlSearchMatches = []; htmlSearchMatchIndex = -1;
+    });
     $('#searchInput').addEventListener('input', event => {
       pendingSearch = event.target.value;
       renderSearchResults(pendingSearch);
@@ -950,9 +1126,12 @@
 
     document.addEventListener('click', event => {
       const jump = event.target.closest('[data-jump-id]');
-      if (jump && jump.dataset.jumpId) { jumpToId(jump.dataset.jumpId); return; }
+      if (jump && jump.dataset.jumpId) {
+        if (activeModal === 'contents' || activeModal === 'search') captureHtmlDiscoverOrigin();
+        jumpToId(jump.dataset.jumpId); return;
+      }
       const searchJump = event.target.closest('[data-search-jump]');
-      if (searchJump) { jumpToId(searchJump.dataset.searchJump); return; }
+      if (searchJump) { navigateHtmlSearchMatch(Number(searchJump.dataset.searchIndex) || 0, true); return; }
       const openLibrary = event.target.closest('[data-open-library-url]');
       if (openLibrary) { $('#bookUrl').value = openLibrary.dataset.openLibraryUrl; loadBook(openLibrary.dataset.openLibraryUrl); return; }
       const removeLibrary = event.target.closest('[data-remove-library-url]');
@@ -975,6 +1154,29 @@
       if (!typing && !activeModal && event.key === '/') { event.preventDefault(); openModal('search'); }
       if (!typing && !activeModal && event.key === 'ArrowLeft' && !event.altKey && !event.ctrlKey && !event.metaKey) navigateChapter(-1);
       if (!typing && !activeModal && event.key === 'ArrowRight' && !event.altKey && !event.ctrlKey && !event.metaKey) navigateChapter(1);
+    });
+    window.addEventListener('folio:close-modals', () => closeModal(false));
+    window.addEventListener('folio:apply-reading-preset', event => {
+      const nextSettings = event.detail?.htmlSettings;
+      if (!nextSettings) return;
+      settings = normalizeSettings({ ...settings, ...nextSettings });
+      save(STORAGE.settings, settings);
+      applySettings();
+      toast(`${event.detail?.title || 'Reading profile'} applied.`);
+    });
+    window.addEventListener('folio:resume-reading', event => {
+      const item = event.detail || {};
+      if (item.type === 'pdf') return;
+      const url = item.url || item.id;
+      if (!url) return;
+      closeModal(false);
+      if (book?.sourceUrl === url) {
+        const saved = getPositions()[url];
+        if (saved && Number.isFinite(Number(saved.scrollY))) window.scrollTo({ top: Number(saved.scrollY), behavior: 'smooth' });
+        return;
+      }
+      $('#bookUrl').value = url;
+      void loadBook(url, { keepPosition: true });
     });
     window.addEventListener('scroll', () => {
       if (scrollRaf) return;
@@ -1005,8 +1207,50 @@
     createSidebarRestoreButton();
     renderToc($('#tocNav'));
     registerServiceWorker();
-    loadBook(DEFAULT_URL, { initial: true });
+    // Let the PDF reader restore its last saved document without also downloading the default HTML book.
+    let lastMode = 'html';
+    try { lastMode = localStorage.getItem('folio-last-reader-mode-v1') || 'html'; } catch (_) { /* default mode */ }
+    if (lastMode !== 'pdf') loadBook(DEFAULT_URL, { initial: true });
   }
+
+  // Small stable bridge for the research desk. It exposes navigation and current-document
+  // metadata without leaking the reader's mutable internal state.
+  window.FolioReaderStudyApi = {
+    getCurrentDocument() {
+      if (!book) return null;
+      return {
+        key: `html:${cacheUrlKey(book.sourceUrl)}`,
+        id: cacheUrlKey(book.sourceUrl),
+        type: 'html',
+        title: book.title || 'Untitled book',
+        author: book.author || '',
+        sourceUrl: book.sourceUrl || '',
+        section: currentSection || getCurrentSectionForId(currentBlockId),
+        blockId: currentBlockId,
+        blockIndex: currentBlockIndex,
+        updatedAt: Date.now()
+      };
+    },
+    getSectionForBlock(blockId) { return book ? getCurrentSectionForId(safeId(blockId || '')) : ''; },
+    openStudyDesk() { openModal('study'); },
+    async navigateToStudyEntry(entry) {
+      if (!entry || entry.type === 'pdf') return false;
+      const url = String(entry.sourceUrl || '');
+      if (!/^https:\/\/(?:[a-z0-9-]+\.)*gutenberg\.org\//i.test(url)) return false;
+      if (!book || cacheUrlKey(book.sourceUrl) !== cacheUrlKey(url)) {
+        $('#bookUrl').value = url;
+        const opened = await loadBook(url, { keepPosition: true });
+        if (!opened) return false;
+      }
+      closeModal(false);
+      const target = safeId(entry.blockId || '');
+      if (target) {
+        await currentRenderPromise.catch(() => undefined);
+        jumpToId(target, true);
+      }
+      return true;
+    }
+  };
 
   startup();
 })();

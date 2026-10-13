@@ -1,6 +1,6 @@
 /* Small offline app shell cache. Book payloads live in IndexedDB, not Cache Storage. */
-const CACHE_NAME = 'folio-shell-v4';
-const APP_ASSETS = ['/index.html', '/style.css', '/app.js', '/favicon.svg', '/site.webmanifest'];
+const CACHE_NAME = 'folio-shell-v15';
+const APP_ASSETS = ['/index.html', '/style.css', '/app.js', '/progress.js', '/pdf-reader.js', '/study-desk.js', '/favicon.svg', '/site.webmanifest'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_ASSETS)).then(() => self.skipWaiting()));
@@ -21,6 +21,25 @@ self.addEventListener('fetch', event => {
       if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put('/index.html', response.clone()));
       return response;
     }).catch(async () => (await caches.match('/index.html')) || Response.error()));
+    return;
+  }
+
+  // The PDF.js module and worker are fetched only when a PDF is opened. Cache each same-origin
+  // endpoint after use so a document already imported can be reopened offline without precaching
+  // the sizeable PDF engine for users who only read HTML books.
+  if (url.pathname === '/vendor/pdfjs/pdf.mjs' || url.pathname === '/vendor/pdfjs/pdf.worker.mjs') {
+    event.respondWith((async () => {
+      const cached = await caches.match(request);
+      if (cached) {
+        event.waitUntil(fetch(request).then(async response => {
+          if (response.ok) await (await caches.open(CACHE_NAME)).put(request, response.clone());
+        }).catch(() => undefined));
+        return cached;
+      }
+      const response = await fetch(request);
+      if (response.ok) await (await caches.open(CACHE_NAME)).put(request, response.clone());
+      return response;
+    })());
     return;
   }
 

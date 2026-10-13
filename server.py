@@ -20,6 +20,9 @@ DEFAULT_URL = "https://www.gutenberg.org/files/77416/77416-h/77416-h.htm"
 MAX_BYTES = 12 * 1024 * 1024
 MAX_BLOCKS = 25000
 MAX_BLOCK_TEXT = 5 * 1024 * 1024
+PDFJS_VERSION = "6.4.299"
+PDFJS_ASSETS = {"pdf.mjs", "pdf.worker.mjs"}
+MAX_PDFJS_ASSET = 5 * 1024 * 1024
 
 ALLOWED_INLINE = {"em", "i", "strong", "b", "sup", "sub", "small", "cite", "q", "abbr"}
 BLOCK_TAGS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "li", "dt", "dd", "figcaption"}
@@ -412,12 +415,35 @@ class ReaderHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 print(f"Import error: {exc}", file=sys.stderr)
                 return self._json(502, {"ok": False, "error": "The book could not be imported. Check the link or try again later."})
+        if parsed.path == "/vendor/pdfjs/pdf.mjs" or parsed.path == "/vendor/pdfjs/pdf.worker.mjs":
+            asset = parsed.path.rsplit("/", 1)[-1]
+            if asset not in PDFJS_ASSETS:
+                return self._json(404, {"ok": False, "error": "PDF.js asset not found."})
+            upstream_url = f"https://cdn.jsdelivr.net/npm/pdfjs-dist@{PDFJS_VERSION}/build/{asset}"
+            try:
+                request = Request(upstream_url, headers={"User-Agent": "FolioReader-PDFJS-asset/1.0", "Accept": "text/javascript, application/javascript, */*"})
+                with build_opener().open(request, timeout=20) as response:
+                    content_type = response.headers.get("Content-Type", "")
+                    if content_type and not re.search(r"javascript|ecmascript|text/plain", content_type, re.I):
+                        raise ValueError("The PDF engine returned an unexpected content type.")
+                    data = response.read(MAX_PDFJS_ASSET + 1)
+                if not data or len(data) > MAX_PDFJS_ASSET:
+                    raise ValueError("The PDF engine asset was empty or too large.")
+                return self._send(200, data, "text/javascript; charset=utf-8")
+            except Exception as exc:
+                print(f"PDF.js asset load failed: {exc}", file=sys.stderr)
+                return self._json(502, {"ok": False, "error": "The PDF rendering engine could not be loaded. Connect to the internet and retry."})
         if parsed.path in {"/", "/index.html"}:
             path = WEB_ROOT / "index.html"
             content_type = "text/html; charset=utf-8"
-        elif parsed.path in {"/style.css", "/app.js"}:
+        elif parsed.path in {"/style.css", "/app.js", "/progress.js", "/pdf-reader.js", "/study-desk.js", "/sw.js", "/site.webmanifest"}:
             path = WEB_ROOT / parsed.path.lstrip("/")
-            content_type = "text/css; charset=utf-8" if path.suffix == ".css" else "text/javascript; charset=utf-8"
+            if path.suffix == ".css":
+                content_type = "text/css; charset=utf-8"
+            elif path.suffix == ".webmanifest":
+                content_type = "application/manifest+json; charset=utf-8"
+            else:
+                content_type = "text/javascript; charset=utf-8"
         elif parsed.path == "/favicon.svg":
             path = WEB_ROOT / "favicon.svg"
             content_type = "image/svg+xml"

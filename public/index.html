@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f7f5ef">
-  <meta name="description" content="A focused, customizable reader for Project Gutenberg books.">
+  <meta name="description" content="A focused, customizable reader for Gutenberg books and PDFs, with local research notes and citations.">
   <title>Folio — A calmer way to read</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="/site.webmanifest">
@@ -26,9 +26,12 @@
       </form>
 
       <div class="top-actions">
+        <button class="icon-button pdf-open-trigger" id="pdfOpenButton" type="button" title="Open a PDF" aria-label="Open a PDF"><svg viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M8.5 15h7M8.5 18h5M8.5 12h7"/></svg></button>
+        <button class="icon-button" id="studyDeskOpen" type="button" title="Research & study desk" aria-label="Research and study desk"><svg viewBox="0 0 24 24"><path d="M5 4.5h14v15H5zM8 8h8M8 11.5h8M8 15h5"/><path d="M8 2.5v4M16 2.5v4"/></svg></button>
         <button class="icon-button" id="searchOpen" type="button" title="Search in book" aria-label="Search in book"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg></button>
         <button class="icon-button" id="settingsOpen" type="button" title="Reading settings" aria-label="Reading settings"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 13.5 1.1.8-1.5 2.6-1.3-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.4h-3l-.3-1.4a7.8 7.8 0 0 1-1.6-.9l-1.3.5-1.5-2.6 1.1-.8a7.3 7.3 0 0 1 0-1.9l-1.1-.8 1.5-2.6 1.3.5a7.8 7.8 0 0 1 1.6-.9l.3-1.4h3l.2 1.4a7.8 7.8 0 0 1 1.6.9l1.3-.5 1.5 2.6-1.1.8a7.3 7.3 0 0 1 0 1.9Z" transform="translate(-1 -1) scale(.95)"/></svg></button>
         <button class="avatar-button" id="libraryOpen" type="button" title="Your library" aria-label="Your library"><svg viewBox="0 0 24 24"><path d="M5 4.5h11a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z"/><path d="M5 17.5c0-1.1.9-2 2-2h11M8.5 8h6M8.5 11h6"/></svg></button>
+        <button class="icon-button progress-open-button" id="progressOpen" type="button" title="Reading progress" aria-label="Reading progress"><svg viewBox="0 0 24 24"><path d="M4 19.5h16M6.5 16V11M12 16V5M17.5 16V8"/><path d="m5 7 5-3 4 3 5-5"/></svg></button>
       </div>
     </header>
     <div class="reading-progress-track" aria-hidden="true"><div class="reading-progress-fill" id="topProgress"></div></div>
@@ -74,7 +77,7 @@
 
           <div class="reader-toolbar" id="readerToolbar" hidden>
             <div class="toolbar-left"><span class="reading-label"><span class="live-dot"></span> READING MODE</span><span class="toolbar-divider"></span><span id="currentSectionLabel" class="current-section-label">Opening text</span></div>
-            <div class="toolbar-right"><button class="toolbar-button" id="bookmarkSpot" type="button" title="Save this place" aria-label="Save this place"><svg viewBox="0 0 24 24"><path d="M6.5 4.5h11v15l-5.5-3.6-5.5 3.6z"/></svg><span>Save place</span></button><button class="toolbar-button settings-inline" id="settingsOpenInline" type="button" title="Reading settings" aria-label="Reading settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="17" r="2"/></svg><span>Type & layout</span></button></div>
+            <div class="toolbar-right"><button class="toolbar-button" id="studyDeskInline" type="button" title="Research and study desk" aria-label="Research and study desk"><svg viewBox="0 0 24 24"><path d="M5 4.5h14v15H5zM8 8h8M8 11.5h8M8 15h5"/><path d="M8 2.5v4M16 2.5v4"/></svg><span>Study desk</span></button><button class="toolbar-button" id="bookmarkSpot" type="button" title="Save this place" aria-label="Save this place"><svg viewBox="0 0 24 24"><path d="M6.5 4.5h11v15l-5.5-3.6-5.5 3.6z"/></svg><span>Save place</span></button><button class="toolbar-button settings-inline" id="settingsOpenInline" type="button" title="Reading settings" aria-label="Reading settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="17" r="2"/></svg><span>Type & layout</span></button></div>
           </div>
 
           <article class="reading-column" id="readingContent" aria-label="Book text" hidden></article>
@@ -87,6 +90,26 @@
           <footer class="reading-footer" id="readingFooter" hidden><div class="footer-ornament">✳</div><p>Make room for a good story.</p><span>FOLIO READER · TEXT VIA PROJECT GUTENBERG</span><a id="sourceLink" href="https://www.gutenberg.org/" target="_blank" rel="noreferrer">View source edition ↗</a></footer>
           <div class="error-state" id="errorState" hidden><div class="error-icon"><svg viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4zM12 9v5m0 3h.01"/></svg></div><h2>This book didn’t open</h2><p id="errorMessage">The link could not be fetched.</p><button type="button" class="primary-button" id="retryImport">Try again</button></div>
         </div>
+        <section class="pdf-reader-shell" id="pdfReaderShell" hidden aria-label="PDF reader">
+          <header class="pdf-document-header">
+            <div class="pdf-document-identity"><span class="pdf-file-mark" aria-hidden="true">PDF</span><div class="pdf-document-titles"><h1 id="pdfDocumentTitle">PDF reader</h1><p id="pdfDocumentMeta">Open a document to begin</p></div></div>
+            <div class="pdf-document-actions"><button type="button" class="pdf-header-action" data-pdf-panel="discover">Discover</button><button type="button" class="pdf-header-action" data-pdf-panel="search">Search</button><button type="button" class="pdf-header-action" data-pdf-panel="settings">Display</button><button type="button" class="pdf-header-action" data-pdf-panel="saved">Save place</button><button type="button" class="pdf-header-action" data-pdf-panel="notes">Notes</button><button type="button" class="pdf-header-action" data-pdf-panel="study">Study desk</button><button type="button" class="pdf-header-action pdf-return-action" id="pdfReturnText" title="Read this PDF as adjustable, reflowable text">Read as text</button></div>
+          </header>
+          <div class="pdf-toolbar" role="toolbar" aria-label="PDF reading controls">
+            <div class="pdf-page-controls"><button type="button" class="pdf-tool-button" id="pdfPreviousPage" aria-label="Previous page" title="Previous page">‹</button><label class="sr-only" for="pdfPageInput">Current page</label><input id="pdfPageInput" class="pdf-page-input" type="number" min="1" value="1" inputmode="numeric"><span class="pdf-page-total">of <strong id="pdfPageTotal">—</strong></span><button type="button" class="pdf-tool-button" id="pdfNextPage" aria-label="Next page" title="Next page">›</button></div>
+            <span class="pdf-tool-separator" aria-hidden="true"></span>
+            <div class="pdf-zoom-controls"><button type="button" class="pdf-tool-button" id="pdfZoomOut" aria-label="Zoom out" title="Zoom out">−</button><label class="sr-only" for="pdfZoomMode">Zoom level</label><select id="pdfZoomMode" class="pdf-zoom-select"><option value="width">Fit width</option><option value="page">Fit page</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select><button type="button" class="pdf-tool-button" id="pdfZoomIn" aria-label="Zoom in" title="Zoom in">+</button></div>
+            <span class="pdf-tool-separator pdf-desktop-only" aria-hidden="true"></span><label class="pdf-view-mode-label" for="pdfViewMode">View</label><select id="pdfViewMode" class="pdf-view-mode-select"><option value="scroll">Continuous pages</option><option value="single">Single page</option><option value="smart">Smart Reading</option><option value="reflow">Reflow text</option></select>
+            <div class="pdf-toolbar-end"><button type="button" class="pdf-tool-button" id="pdfRotate" title="Rotate pages" aria-label="Rotate pages">↻</button><button type="button" class="pdf-tool-button" id="pdfDownload" title="Download PDF" aria-label="Download PDF">↓</button><button type="button" class="pdf-tool-button" id="pdfFullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button></div>
+          </div>
+          <div class="pdf-reading-layout" id="pdfReadingLayout">
+            <div class="pdf-empty-state" id="pdfEmptyState"><div class="pdf-empty-icon">PDF</div><h2>Your reading desk, for PDFs</h2><p>Open a PDF from your device or paste a direct PDF link. Folio saves supported documents on this device so they can be reopened offline.</p><button type="button" class="pdf-primary-button" data-pdf-panel="import">Open a PDF</button></div>
+            <div class="pdf-loading-state" id="pdfLoadingState" hidden><span class="pdf-spinner" aria-hidden="true"></span><strong id="pdfLoadingTitle">Preparing document…</strong><span id="pdfLoadingMessage">This may take a moment for a large file.</span><div class="pdf-loading-progress"><span id="pdfLoadingProgressFill"></span></div></div>
+            <div class="pdf-viewport" id="pdfViewport" tabindex="0" aria-label="PDF pages" hidden><div class="pdf-pages" id="pdfPages"></div><article class="pdf-reflow-content" id="pdfReflowContent" hidden></article></div>
+            <div class="pdf-error-state" id="pdfErrorState" hidden><h2>Could not open this PDF</h2><p id="pdfErrorMessage">Check that the file is valid and try again.</p><button type="button" class="pdf-primary-button" data-pdf-panel="import">Try another PDF</button></div>
+          </div>
+          <footer class="pdf-reader-footer"><span id="pdfStatusMessage">Ready for a PDF</span><span class="pdf-offline-indicator" id="pdfOfflineIndicator"><i></i> On-device library</span></footer>
+        </section>
       </main>
     </div>
 
@@ -97,7 +120,20 @@
       <button type="button" id="dockTop"><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg><span>Top</span></button>
     </nav>
 
+    <input id="pdfFileInput" type="file" accept="application/pdf,.pdf" hidden>
+    <div class="pdf-panel-backdrop" id="pdfPanelBackdrop" hidden><section class="pdf-panel" id="pdfPanel" role="dialog" aria-modal="true" aria-labelledby="pdfPanelTitle"><header class="pdf-panel-header"><div><p class="modal-kicker">FOLIO PDF READER</p><h2 id="pdfPanelTitle">Open a PDF</h2></div><button type="button" id="pdfPanelClose" class="modal-close" aria-label="Close panel">×</button></header><div class="pdf-panel-body" id="pdfPanelBody"></div></section></div>
+
     <div class="modal-backdrop" id="modalBackdrop" hidden>
+      <section class="modal study-desk-modal" id="studyDeskModal" role="dialog" aria-modal="true" aria-labelledby="studyDeskTitle" hidden>
+        <div class="modal-header"><div><p class="modal-kicker">YOUR RESEARCH WORKSPACE</p><h2 id="studyDeskTitle">Research & study desk</h2><p class="study-desk-subtitle" id="studyDeskSubtitle">Collect useful passages, notes, and citations as you read.</p></div><button class="modal-close" data-close-modal type="button" aria-label="Close study desk"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <div class="study-desk-scroll">
+          <div class="study-document-strip"><span class="study-document-icon" id="studyDocumentIcon">BOOK</span><div><strong id="studyDocumentTitle">No document</strong><small id="studyDocumentMeta">Open a book or PDF to start collecting research.</small></div></div>
+          <div class="study-desk-controls"><label>Group by<select id="studyGroupBy"><option value="section">Section / heading</option><option value="page">PDF page</option><option value="date">Date added</option></select></label><label>Show<select id="studyFilter"><option value="all">Everything</option><option value="notes">Notes</option><option value="passages">Passages</option><option value="highlights">PDF highlights</option></select></label><div class="study-export-actions"><button type="button" class="secondary-button" id="studyNewNote">New note</button><button type="button" class="secondary-button" id="studyExportMarkdown">Export Markdown</button><button type="button" class="secondary-button" id="studyExportText">Export text</button></div></div>
+          <div class="study-composer" id="studyComposer" hidden><div class="study-composer-heading"><strong id="studyComposerHeading">Add to your research</strong><button type="button" class="quiet-icon" id="studyComposerCancel" aria-label="Cancel note">×</button></div><blockquote id="studyComposerQuote" class="study-composer-quote" hidden></blockquote><label for="studyNoteTitle">Label <span>optional</span></label><input id="studyNoteTitle" type="text" maxlength="140" placeholder="e.g. Main argument, question, idea"><label for="studyNoteBody">Note</label><textarea id="studyNoteBody" rows="4" maxlength="4000" placeholder="Why is this passage useful? Add your interpretation or follow-up question…"></textarea><fieldset class="study-color-fieldset"><legend>Passage color</legend><div class="study-color-choices" id="studyColorChoices" role="radiogroup" aria-label="Passage highlight color"><button type="button" class="study-color-choice selected" data-study-color="yellow" role="radio" aria-checked="true"><span class="study-color-swatch color-yellow"></span>Yellow</button><button type="button" class="study-color-choice" data-study-color="green" role="radio" aria-checked="false"><span class="study-color-swatch color-green"></span>Green</button><button type="button" class="study-color-choice" data-study-color="blue" role="radio" aria-checked="false"><span class="study-color-swatch color-blue"></span>Blue</button></div></fieldset><div class="study-composer-actions"><button type="button" class="secondary-button" id="studyComposerCancelText">Cancel</button><button type="button" class="primary-button" id="studyComposerSave">Save to desk</button></div></div>
+          <div class="study-desk-summary" id="studyDeskSummary"></div><div class="study-desk-items" id="studyDeskItems"><div class="study-empty-state">Open a book or PDF to create your first research note.</div></div>
+          <p class="study-privacy-note">Your study notes stay in this browser on this device. Export a backup to move your research elsewhere. PDF highlights already saved in Folio are included here.</p>
+        </div>
+      </section>
       <section class="modal settings-modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
         <div class="modal-header"><div><p class="modal-kicker">MAKE IT YOURS</p><h2 id="settingsTitle">Reading settings</h2></div><button class="modal-close" data-close-modal type="button" aria-label="Close settings"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
         <div class="settings-scroll">
@@ -126,7 +162,12 @@
 
       <section class="modal contents-modal" id="contentsModal" role="dialog" aria-modal="true" aria-labelledby="contentsTitle" hidden>
         <div class="modal-header"><div><p class="modal-kicker">YOUR READING MAP</p><h2 id="contentsTitle">In this book</h2></div><button class="modal-close" data-close-modal type="button" aria-label="Close contents"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
-        <div class="modal-toc" id="modalToc"></div>
+        <div class="discover-tabs" role="tablist" aria-label="Book discovery views">
+          <button type="button" class="discover-tab is-active" role="tab" aria-selected="true" data-html-discover-tab="outline">Outline</button>
+          <button type="button" class="discover-tab" role="tab" aria-selected="false" data-html-discover-tab="skim">Skim view</button>
+        </div>
+        <div class="modal-toc" id="modalToc" role="tabpanel" aria-label="Book outline"></div>
+        <div class="discover-skim-list" id="modalSkim" role="tabpanel" aria-label="Skim the book" hidden></div>
       </section>
 
       <section class="modal library-modal" id="libraryModal" role="dialog" aria-modal="true" aria-labelledby="libraryTitle" hidden>
@@ -137,10 +178,44 @@
       <section class="modal bookmarks-modal" id="bookmarksModal" role="dialog" aria-modal="true" aria-labelledby="bookmarksTitle" hidden>
         <div class="modal-header"><div><p class="modal-kicker">PICK UP WHERE YOU LEFT OFF</p><h2 id="bookmarksTitle">Saved places</h2></div><button class="modal-close" data-close-modal type="button" aria-label="Close saved places"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="bookmarks-list" id="bookmarksList"></div>
       </section>
+
+      <section class="modal progress-modal" id="progressModal" role="dialog" aria-modal="true" aria-labelledby="progressTitle" hidden>
+        <div class="modal-header"><div><p class="modal-kicker">YOUR READING PRACTICE</p><h2 id="progressTitle">Reading progress</h2><p class="progress-modal-subtitle">A calm view of your reading time, habits, and next place.</p></div><button class="modal-close" id="progressModalClose" type="button" aria-label="Close reading progress"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <div class="progress-dashboard-scroll">
+          <div class="progress-metric-grid">
+            <article class="progress-metric"><span>Today</span><strong id="progressToday">0 min</strong><small>Time with Folio open</small></article>
+            <article class="progress-metric"><span>Last 7 days</span><strong id="progressWeek">0 min</strong><small>Across all books</small></article>
+            <article class="progress-metric"><span>Reading streak</span><strong id="progressStreak">0 days</strong><small>Days with at least 1 minute</small></article>
+          </div>
+          <section class="progress-goal-card"><div class="progress-section-heading"><div><span class="progress-eyebrow">DAILY RHYTHM</span><h3>Your reading goal</h3></div><label class="progress-goal-select" for="progressGoalMinutes"><input id="progressGoalMinutes" type="range" min="5" max="120" step="5" value="20"><output id="progressGoalOutput">20 min</output></label></div><div class="progress-goal-track"><span id="progressGoalFill"></span></div><p id="progressGoalCaption">20 min left to reach today’s goal</p></section>
+          <section class="progress-chart-card"><div class="progress-section-heading"><div><span class="progress-eyebrow">YOUR LAST 7 DAYS</span><h3>Reading rhythm</h3></div><span class="progress-muted-label">Minutes per day</span></div><div class="progress-week-chart" id="progressWeekChart" aria-label="Reading minutes for the current week"></div></section>
+          <section class="progress-plans-section"><div class="progress-section-heading"><div><span class="progress-eyebrow">CHOOSE YOUR MOMENT</span><h3>Reading sessions</h3></div></div><p class="progress-plan-status" id="progressPlanStatus">Choose a session that fits the time you have.</p><div class="progress-plan-track"><span id="progressPlanFill"></span></div><div class="progress-preset-grid">
+            <button type="button" class="reading-preset" data-reading-preset="quick"><span class="preset-time">5 MIN</span><strong>Quick read</strong><small>A short, focused break</small></button>
+            <button type="button" class="reading-preset" data-reading-preset="deep"><span class="preset-time">25 MIN</span><strong>Deep reading</strong><small>Space to settle into a book</small></button>
+            <button type="button" class="reading-preset" data-reading-preset="study"><span class="preset-time">20 MIN</span><strong>Study & reference</strong><small>Clear type for notes and detail</small></button>
+            <button type="button" class="reading-preset" data-reading-preset="night"><span class="preset-time">15 MIN</span><strong>Night reading</strong><small>Low light, gentle contrast</small></button>
+          </div></section>
+          <section class="progress-continue-card"><div class="progress-continue-mark"><svg viewBox="0 0 24 24"><path d="M5.5 4.5h13v15l-6.5-4-6.5 4z"/></svg></div><div class="progress-continue-copy"><span class="progress-eyebrow">PICK UP WHERE YOU LEFT OFF</span><h3 id="progressContinueTitle">Your next page is waiting</h3><p id="progressContinueMeta">Open a book or PDF and Folio will keep your place here.</p></div><button type="button" class="primary-button" id="progressContinue" disabled>Continue</button></section>
+          <section class="progress-books-section"><div class="progress-section-heading"><div><span class="progress-eyebrow">RECENT READING</span><h3>Your books</h3></div></div><div class="progress-books-list" id="progressBooks"><div class="progress-empty">Your reading history will appear after you spend time with a book.</div></div></section>
+          <section class="progress-sessions-section"><div class="progress-section-heading"><div><span class="progress-eyebrow">TIME WELL SPENT</span><h3>Recent sessions</h3></div></div><div class="progress-sessions-list" id="progressSessions"><div class="progress-empty">Your reading sessions will appear here.</div></div></section>
+          <p class="progress-privacy-note">Progress stays in this browser on this device. Reading time measures time while the reader tab is visible and focused; it is an estimate, not a measure of attention.</p>
+        </div>
+      </section>
     </div>
 
+    <div class="discover-return-wrap" id="discoverReturnWrap" hidden><button class="discover-return-button" id="discoverReturnButton" type="button">↶ Return to previous place</button></div>
+    <div class="search-match-navigator" id="searchMatchNavigator" hidden role="group" aria-label="Search result navigation">
+      <button type="button" id="searchMatchPrevious" aria-label="Previous search result">‹ Previous</button>
+      <span id="searchMatchCounter">Match 1 of 1</span>
+      <button type="button" id="searchMatchNext" aria-label="Next search result">Next ›</button>
+      <button type="button" class="search-match-close" id="searchMatchClose" aria-label="Close search navigation">×</button>
+    </div>
+    <div class="html-study-selection-toolbar" id="htmlStudySelectionToolbar" hidden role="toolbar" aria-label="Save selected passage"><button type="button" id="htmlStudySavePassage">Add to study desk</button><button type="button" id="htmlStudyDismiss" aria-label="Dismiss selected passage">×</button></div>
     <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
   </div>
+  <script src="/progress.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/study-desk.js" defer></script>
+  <script type="module" src="/pdf-reader.js"></script>
 </body>
 </html>

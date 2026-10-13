@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const [html, reader, css, serviceWorker, netlify] = await Promise.all([
+  readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+  readFile(new URL('../public/pdf-reader.js', import.meta.url), 'utf8'),
+  readFile(new URL('../public/style.css', import.meta.url), 'utf8'),
+  readFile(new URL('../public/sw.js', import.meta.url), 'utf8'),
+  readFile(new URL('../netlify.toml', import.meta.url), 'utf8')
+]);
+
+test('PDF import and reader controls are integrated into the existing Folio page', () => {
+  for (const id of ['pdfOpenButton', 'pdfReaderShell', 'pdfFileInput', 'pdfViewport', 'pdfPages', 'pdfReflowContent', 'pdfPanelBackdrop', 'pdfViewMode', 'pdfPageInput']) {
+    assert.match(html, new RegExp(`id=["']${id}["']`), `missing PDF UI element: ${id}`);
+  }
+  assert.match(reader, /id="pdfSearchResults"/, 'search results panel is generated with the reader panels');
+  assert.match(html, /id="importForm"/);
+  assert.match(html, /src="\/app\.js"/);
+  assert.match(html, /type="module" src="\/pdf-reader\.js"/);
+});
+
+test('PDF.js remains lazy-loaded and worker configuration uses the same-origin asset endpoint', () => {
+  assert.match(reader, /import\(`\$\{PDFJS_ASSET\}pdf\.mjs`\)/);
+  assert.match(reader, /GlobalWorkerOptions\.workerSrc = `\$\{PDFJS_ASSET\}pdf\.worker\.mjs`/);
+  assert.doesNotMatch(reader, /showLoading\(/, 'stale undefined loading helper must not return');
+  assert.doesNotMatch(reader, /const naturalViewport = page\.getViewport/, 'page-frame creation must not refer to an undefined page variable');
+});
+
+test('PDF local storage, reading state, and mobile controls are present', () => {
+  for (const feature of ['indexedDB.open(PDF_DB_NAME', 'cachePdfRecord(record)', 'persistPdfState()', 'saveBookmark()', 'searchPdf(query)', 'buildReflowText()', 'IntersectionObserver']) {
+    assert.ok(reader.includes(feature), `missing PDF feature: ${feature}`);
+  }
+  assert.match(css, /@media \(max-width: 520px\)/);
+  assert.match(css, /env\(safe-area-inset-bottom\)/);
+  assert.match(css, /\.pdf-mobile-dock/);
+});
+
+test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
+  assert.match(serviceWorker, /folio-shell-v15/);
+  assert.match(serviceWorker, /\/pdf-reader\.js/);
+  assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
+  assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
+  assert.doesNotMatch(serviceWorker.split('self.addEventListener(\'install\'')[1]?.split('self.addEventListener(\'activate\'')[0] || '', /pdf\.worker\.mjs/, 'the heavy worker should not be precached at install');
+});
+
+test('Netlify and local server include the same-origin PDF.js endpoint', () => {
+  assert.match(netlify, /from = "\/vendor\/pdfjs\/:asset"/);
+  assert.match(netlify, /\.netlify\/functions\/pdfjs\?asset=:asset/);
+});
+
+
+test('PDF reader includes Smart Reading, extended font presets, and per-document formatting', () => {
+  assert.match(html, /value="smart">Smart Reading/);
+  assert.match(html, /data-pdf-panel="notes">Notes/);
+  for (const font of ['literary', 'georgia', 'palatino', 'baskerville', 'garamond', 'times', 'charter', 'system', 'arial', 'verdana', 'tahoma', 'trebuchet', 'bookman', 'noto-serif', 'roboto', 'mono', 'dyslexic']) {
+    assert.ok(reader.includes(`value: '${font}'`), `missing font preset ${font}`);
+  }
+  assert.match(reader, /settings: \{ \.\.\.pdfSettings \}/);
+  assert.match(reader, /cachePdfText\(currentRecord\.id, textBlocks\)/);
+});
+
+test('PDF reader includes layout fallback, source-page links, selectable highlights, notes, and optional page OCR', () => {
+  assert.match(reader, /Multi-column layout detected/);
+  assert.match(reader, /data-pdf-show-original-page/);
+  assert.match(reader, /data-pdf-annotation-action="highlight"/);
+  assert.match(reader, /data-pdf-annotation-action="highlight-green"/);
+  assert.match(reader, /data-pdf-annotation-action="highlight-blue"/);
+  assert.match(reader, /pdfAnnotationForm/);
+  assert.match(reader, /runOcrPage\(Number\(ocrButton\.dataset\.pdfOcrPage\)\)/);
+  assert.match(reader, /Tesseract\.createWorker\('eng'/);
+  assert.match(reader, /PDF_TEXT_STORE/);
+  assert.match(reader, /function ensureReflowPage\(pageNumber\)/, 'reflow extraction should be viewport-driven');
+  assert.match(reader, /rootMargin: '1000px 0px'/, 'nearby pages should be prepared lazily');
+  assert.match(reader, /paragraphKinds/, 'extracted heading structure should be retained');
+  assert.match(reader, /detectRepeatedRunningMatter/, 'repeated running headers/footers should be detected conservatively');
+  assert.match(reader, /schemaVersion === 3/, 'stale text caches should be rebuilt when extraction behavior changes');
+  assert.match(css, /pdf-reflow-page-pending/, 'pending pages need lightweight placeholders');
+});
+
+
+test('PDF text-reader shortcut reflows the currently open PDF instead of returning to the default Gutenberg book', () => {
+  assert.match(html, /id="pdfReturnText" title="Read this PDF as adjustable, reflowable text">Read as text<\/button>/);
+  const start = reader.indexOf("$('#pdfReturnText').addEventListener('click'");
+  assert.notEqual(start, -1, 'the read-as-text shortcut has a click handler');
+  const end = reader.indexOf("document.addEventListener('click'", start);
+  const handler = reader.slice(start, end);
+  assert.match(handler, /updateViewMode\('reflow'\)/, 'the shortcut must switch the active PDF to reflow mode');
+  assert.doesNotMatch(handler, /setPdfMode\(false\)|\.reader-inner'\)\.hidden\s*=\s*false/, 'the shortcut must not exit PDF mode and expose the default HTML book');
+});
+
+
+test('Reflow joins safe PDF page continuations and removes page-sized visual interruptions', () => {
+  assert.match(reader, /function shouldJoinPageBoundary\(previous, next\)/, 'page-edge text is checked before stitching');
+  assert.match(reader, /pdf-continuation-before/);
+  assert.match(reader, /pdf-continuation-after/);
+  assert.match(reader, /pdf-inline-page-ref/, 'source-page links become quiet inline references');
+  assert.match(css, /\.pdf-reflow-page\[data-flow="prose"\]\[data-rendered="true"\]\s*\{\s*display:\s*contents;/, 'ordinary PDF prose flows across original page wrappers');
+  assert.match(css, /\.pdf-reflow-paragraph\.pdf-continuation-after::after\s*\{\s*content:\s*" ";/, 'a space is preserved at joined page boundaries');
+  assert.match(css, /margin:\s*0 0 var\(--pdf-paragraph-gap,[^)]+\)/, 'paragraph separation is book-like rather than page-sized');
+  assert.match(reader, /currentStartX = line\.x/, 'paragraph detection tracks each paragraph indent');
+});

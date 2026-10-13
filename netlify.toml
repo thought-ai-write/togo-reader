@@ -13,3 +13,9 @@
   to = "/.netlify/functions/book"
   status = 200
   force = true
+
+[[redirects]]
+  from = "/vendor/pdfjs/:asset"
+  to = "/.netlify/functions/pdfjs?asset=:asset"
+  status = 200
+  force = true
