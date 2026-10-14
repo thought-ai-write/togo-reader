@@ -78,10 +78,10 @@ test('Study Desk exposes grouping, filters, quote selection and mobile styling',
 });
 
 test('Service worker caches the desk assets and test/check scripts include it', () => {
-  assert.match(sw, /folio-shell-v22/);
+  assert.match(sw, /folio-shell-v23/);
   assert.match(sw, /'\/study-desk\.js'/);
   assert.match(server, /\"\/study-desk\.js\"/);
   assert.match(packageJson.scripts.test, /tests\/study_desk_smoke_test\.mjs/);
   assert.match(packageJson.scripts.check, /node --check public\/study-desk\.js/);
-  assert.equal(packageJson.version, '1.15.0');
+  assert.equal(packageJson.version, '1.15.1');
 });

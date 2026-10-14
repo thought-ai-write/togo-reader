@@ -22,7 +22,7 @@ MAX_BLOCKS = 25000
 MAX_BLOCK_TEXT = 5 * 1024 * 1024
 PDFJS_VERSION = "6.4.299"
 PDFJS_ASSETS = {"pdf.mjs", "pdf.worker.mjs"}
-MAX_PDFJS_ASSET = 5 * 1024 * 1024
+MAX_PDFJS_ASSET = 4 * 1024 * 1024
 
 ALLOWED_INLINE = {"em", "i", "strong", "b", "sup", "sub", "small", "cite", "q", "abbr"}
 BLOCK_TAGS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "li", "dt", "dd", "figcaption"}

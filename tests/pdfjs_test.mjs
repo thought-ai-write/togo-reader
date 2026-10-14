@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALLOWED_ASSETS, handler, PDFJS_VERSION } from '../netlify/functions/pdfjs.mjs';
+import { ALLOWED_ASSETS, handler, PDFJS_VERSION, MAX_ASSET_BYTES } from '../netlify/functions/pdfjs.mjs';
 
 test('PDF.js proxy exposes only the pinned library and worker assets', () => {
   assert.equal(PDFJS_VERSION, '6.4.299');
+  assert.equal(MAX_ASSET_BYTES, 4 * 1024 * 1024, 'base64 response should remain under Netlify buffered payload cap');
   assert.deepEqual([...ALLOWED_ASSETS].sort(), ['pdf.mjs', 'pdf.worker.mjs']);
 });
 
@@ -55,5 +56,16 @@ test('upstream error is reported safely', async () => {
     const result = await handler({ httpMethod: 'GET', queryStringParameters: { asset: 'pdf.mjs' } });
     assert.equal(result.statusCode, 502);
     assert.doesNotMatch(result.body, /cdn.jsdelivr/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('oversized PDF.js assets fail safely before creating a large base64 response', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(new Uint8Array(MAX_ASSET_BYTES + 1), { status: 200, headers: { 'content-type': 'application/javascript', 'content-length': String(MAX_ASSET_BYTES + 1) } });
+  try {
+    const result = await handler({ httpMethod: 'GET', queryStringParameters: { asset: 'pdf.mjs' } });
+    assert.equal(result.statusCode, 502);
+    assert.match(result.body, /size limit/);
+    assert.equal(result.isBase64Encoded, undefined);
   } finally { globalThis.fetch = originalFetch; }
 });

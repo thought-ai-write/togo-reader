@@ -20,9 +20,10 @@ test('PDF import and reader controls are integrated into the existing Folio page
   assert.match(html, /type="module" src="\/pdf-reader\.js"/);
 });
 
-test('PDF.js remains lazy-loaded and worker configuration uses the same-origin asset endpoint', () => {
-  assert.match(reader, /import\(`\$\{PDFJS_ASSET\}pdf\.mjs`\)/);
-  assert.match(reader, /GlobalWorkerOptions\.workerSrc = `\$\{PDFJS_ASSET\}pdf\.worker\.mjs`/);
+test('PDF.js remains lazy-loaded and worker configuration follows the selected source', () => {
+  assert.match(reader, /import\(`\$\{source\.base\}pdf\.mjs`\)/, 'loads the PDF engine from each configured source');
+  assert.match(reader, /GlobalWorkerOptions\.workerSrc = `\$\{source\.base\}pdf\.worker\.mjs`/, 'worker URL matches the successful module source');
+  assert.match(reader, /PDFJS_CDN_BASES = \[\s*[\s\S]*?cdn\.jsdelivr\.net[\s\S]*?unpkg\.com/, 'provides version-pinned CDN fallbacks when the Netlify proxy fails');
   assert.doesNotMatch(reader, /showLoading\(/, 'stale undefined loading helper must not return');
   assert.doesNotMatch(reader, /const naturalViewport = page\.getViewport/, 'page-frame creation must not refer to an undefined page variable');
 });
@@ -37,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v22/);
+  assert.match(serviceWorker, /folio-shell-v23/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -99,4 +100,17 @@ test('Reflow joins safe PDF page continuations and removes page-sized visual int
   assert.match(css, /\.pdf-reflow-paragraph\.pdf-continuation-after::after\s*\{\s*content:\s*" ";/, 'a space is preserved at joined page boundaries');
   assert.match(css, /margin:\s*0 0 var\(--pdf-paragraph-gap,[^)]+\)/, 'paragraph separation is book-like rather than page-sized');
   assert.match(reader, /currentStartX = line\.x/, 'paragraph detection tracks each paragraph indent');
+});
+
+test('PDF.js proxy cap stays below buffered Netlify function limits after base64 encoding', async () => {
+  const fn = await readFile(new URL('../netlify/functions/pdfjs.mjs', import.meta.url), 'utf8');
+  assert.match(fn, /MAX_ASSET_BYTES = 4 \* 1024 \* 1024/);
+  assert.doesNotMatch(fn, /Content-Length': String\(bytes\.byteLength\)/, 'let Netlify calculate the decoded response length');
+});
+
+test('PDF.js loader tries fallback origins and reports useful failure details', () => {
+  assert.match(reader, /same-origin function/);
+  assert.match(reader, /jsDelivr CDN/);
+  assert.match(reader, /unpkg CDN/);
+  assert.match(reader, /All PDF rendering engine sources failed/);
 });

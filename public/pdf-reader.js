@@ -1,5 +1,11 @@
 /* Folio PDF Reader — lazy PDF.js loading, page rendering, local cache and reflow mode. */
 const PDFJS_ASSET = '/vendor/pdfjs/';
+// The same-origin Netlify endpoint is preferred. If its buffered function response is
+// rejected by platform limits, fall back to a version-pinned CDN module.
+const PDFJS_CDN_BASES = [
+  'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/',
+  'https://unpkg.com/pdfjs-dist@6.4.299/build/'
+];
 const PDF_DB_NAME = 'folio-pdf-library-v1';
 const PDF_STORE = 'pdfs';
 const PDF_TEXT_STORE = 'pdfText';
@@ -374,13 +380,34 @@ function stablePdfId(buffer, fallback = '') {
 
 async function loadPdfJs() {
   if (!pdfJsPromise) {
-    pdfJsPromise = import(`${PDFJS_ASSET}pdf.mjs`).then(module => {
-      if (!module?.getDocument || !module?.GlobalWorkerOptions) throw new Error('The PDF rendering engine did not initialize.');
-      module.GlobalWorkerOptions.workerSrc = `${PDFJS_ASSET}pdf.worker.mjs`;
-      return module;
-    }).catch(error => {
+    pdfJsPromise = (async () => {
+      const sources = [
+        { name: 'same-origin function', base: PDFJS_ASSET },
+        ...PDFJS_CDN_BASES.map((base, index) => ({ name: index === 0 ? 'jsDelivr CDN' : 'unpkg CDN', base }))
+      ];
+      const failures = [];
+      for (const source of sources) {
+        try {
+          // This remains a dynamic import so HTML-only readers don't download PDF.js.
+          const module = await import(`${source.base}pdf.mjs`);
+          if (!module?.getDocument || !module?.GlobalWorkerOptions) {
+            throw new Error('The downloaded module did not expose the expected PDF.js API.');
+          }
+          module.GlobalWorkerOptions.workerSrc = `${source.base}pdf.worker.mjs`;
+          window.__folioPdfJsSource = source.name;
+          if (source.base !== PDFJS_ASSET) {
+            console.warn(`Folio PDF.js loaded from ${source.name}; same-origin asset endpoint was unavailable.`);
+          }
+          return module;
+        } catch (error) {
+          failures.push(`${source.name}: ${error?.message || 'load failed'}`);
+        }
+      }
+      throw new Error(`All PDF rendering engine sources failed. ${failures.join(' | ')}`);
+    })().catch(error => {
       pdfJsPromise = null;
-      throw new Error(`Could not load the PDF rendering engine. Connect to the internet once and retry. (${error?.message || 'network error'})`);
+      const detail = error?.message || 'network error';
+      throw new Error(`Could not load the PDF rendering engine. Check that the Netlify PDF.js function is deployed and that your network allows jsDelivr or unpkg, then retry. (${detail})`);
     });
   }
   return pdfJsPromise;

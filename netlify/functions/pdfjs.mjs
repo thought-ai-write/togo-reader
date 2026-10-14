@@ -6,7 +6,10 @@
 const PDFJS_VERSION = '6.4.299';
 const UPSTREAM_BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/`;
 const ALLOWED_ASSETS = new Set(['pdf.mjs', 'pdf.worker.mjs']);
-const MAX_ASSET_BYTES = 5 * 1024 * 1024;
+// Netlify buffered function responses have a 6 MB limit. Base64 adds ~33%, so cap
+// same-origin proxy responses at 4 MiB and let the browser use the pinned CDN fallback
+// for any larger upstream module.
+const MAX_ASSET_BYTES = 4 * 1024 * 1024;
 
 function response(statusCode, body, extraHeaders = {}) {
   return {
@@ -59,7 +62,6 @@ export async function handler(event = {}) {
         'Netlify-CDN-Cache-Control': 'public, s-maxage=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
-        'Content-Length': String(bytes.byteLength)
       },
       body: bytes.toString('base64')
     };
@@ -69,4 +71,4 @@ export async function handler(event = {}) {
   }
 }
 
-export { ALLOWED_ASSETS, PDFJS_VERSION };
+export { ALLOWED_ASSETS, PDFJS_VERSION, MAX_ASSET_BYTES };

@@ -1,5 +1,5 @@
 /* Small offline app shell cache. Book payloads live in IndexedDB, not Cache Storage. */
-const CACHE_NAME = 'folio-shell-v22';
+const CACHE_NAME = 'folio-shell-v23';
 const APP_ASSETS = ['/index.html', '/style.css', '/app.js', '/progress.js', '/pdf-reader.js', '/study-desk.js', '/language-learning.js', '/listen-follow.js', '/technical-pdf.js', '/ambient-sound.js', '/reading-queue.js', '/backup-restore.js', '/pwa.js', '/favicon.svg', '/site.webmanifest', '/icons/folio-192.png', '/icons/folio-512.png', '/icons/folio-512-maskable.png'];
 
 self.addEventListener('install', event => {
@@ -14,6 +14,29 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  // PDF.js is loaded only when a PDF is opened. Cache its exact pinned CDN fallback
+  // requests as CORS responses so a previously opened PDF can work offline if the
+  // Netlify buffered proxy endpoint was too large for the platform.
+  const pinnedPdfJsCdn = (url.origin === 'https://cdn.jsdelivr.net' || url.origin === 'https://unpkg.com')
+    && /\/pdfjs-dist@6\.4\.299\/build\/(pdf|pdf\.worker)\.mjs$/.test(url.pathname);
+  if (pinnedPdfJsCdn) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      if (cached) {
+        event.waitUntil(fetch(request).then(async response => {
+          if (response.ok && response.type !== 'opaque') await cache.put(request, response.clone());
+        }).catch(() => undefined));
+        return cached;
+      }
+      const response = await fetch(request);
+      if (response.ok && response.type !== 'opaque') {
+        try { await cache.put(request, response.clone()); } catch (_) { /* cache denial must not block PDF viewing */ }
+      }
+      return response;
+    })());
+    return;
+  }
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) return;
 
   if (request.mode === 'navigate') {

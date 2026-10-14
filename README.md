@@ -1,6 +1,6 @@
 # Folio Reader — Netlify edition
 
-Folio Reader 1.15.0 is a responsive, mobile-first, installable reading app for Project Gutenberg HTML editions and PDF documents. It opens *Romance of the Three Kingdoms* (ebook 77416) by default and lets readers import other supported Gutenberg HTML editions by URL or read PDF files in a dedicated PDF workspace.
+Folio Reader 1.15.1 is a responsive, mobile-first, installable reading app for Project Gutenberg HTML editions and PDF documents. It opens *Romance of the Three Kingdoms* (ebook 77416) by default and lets readers import other supported Gutenberg HTML editions by URL or read PDF files in a dedicated PDF workspace.
 
 ## What's in this version
 
@@ -142,9 +142,14 @@ Reading experiences: Immersive, Listen & Follow, Study, and Pronunciation Practi
 To use Voice Studio, open Language, expand **Advanced voice and highlighting** for pitch, volume, highlight style/color, repeat count, sentence pause, auto-scroll and hidden-tab pause settings. The available voice list comes from `speechSynthesis.getVoices()` and may arrive asynchronously. Voices are not guaranteed to be present on every device or available offline.
 
 
-## Curated reading themes and ambient sound (1.15.0)
+## Curated reading themes and ambient sound (1.15.1)
 
 - Five unified reading themes: Japanese Washi, Chinese Xuan, Scholar’s Library, Zen Minimal, and Moonlit Ink, including an optional true-black OLED canvas. The same theme palette carries across Gutenberg, PDF reflow, settings, and panels; the original PDF page artwork is preserved. Existing Paper/Sepia/Night/OLED preferences are migrated to the closest new theme. Typography size, line height, and width remain independent settings. CJK font stacks use installed device fonts and do not download font packs.
 - **Folio Ambient:** a compact optional background-audio panel with an original synthesized lo-fi loop, volume, loop toggle, and optional narration ducking. Audio does not start automatically and is fetched only when Play is pressed. The small built-in MP3 is cached by the service worker after first requested; it is not downloaded during PWA install.
 - Custom tracks accept direct HTTPS audio URLs. Ordinary music-page links (such as video/streaming service pages) are not direct audio sources; remote tracks depend on their host remaining reachable and returning media the browser can play. Saved custom track names and URLs stay in local settings; their audio is not copied into Folio storage.
 - The bundled lo-fi loop is an original synthesized composition created for this project, not a commercial music recording. The service worker supports byte-range playback of the bundled loop after caching, for offline reopening on the same device/browser.
+
+
+### PDF.js production loading resilience (1.15.1)
+
+PDF.js loads lazily from the same-origin Netlify function first, then falls back to version-pinned jsDelivr and unpkg assets if the function response is missing or rejected. The Netlify proxy response is capped at 4 MiB to stay below the platform's buffered base64 response limit; larger assets use the CDN fallback. The service worker caches only the exact pinned PDF.js CDN modules after successful use.
