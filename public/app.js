@@ -9,7 +9,7 @@
     positions: 'folio-positions-v1'
   };
   const defaults = {
-    theme: 'paper', font: 'serif', fontSize: 19, lineHeight: 1.85,
+    theme: 'zen', trueBlack: false, font: 'serif', fontSize: 19, lineHeight: 1.85,
     textWidth: 680, textAlign: 'left', paragraphSpacing: '1.2',
     focusMode: false, dropCap: true
   };
@@ -37,7 +37,10 @@
   function normalizeSettings(value = {}) {
     const raw = value && typeof value === 'object' ? value : {};
     const normalized = { ...defaults, ...raw };
-    normalized.theme = ['paper', 'sepia', 'night', 'black'].includes(normalized.theme) ? normalized.theme : defaults.theme;
+    const legacyTheme = String(normalized.theme || '');
+    const themeAliases = { paper: 'zen', sepia: 'library', night: 'moonlit', black: 'moonlit' };
+    normalized.theme = ['washi', 'xuan', 'library', 'zen', 'moonlit'].includes(legacyTheme) ? legacyTheme : (themeAliases[legacyTheme] || defaults.theme);
+    normalized.trueBlack = typeof raw.trueBlack === 'boolean' ? raw.trueBlack : legacyTheme === 'black';
     normalized.font = ['serif', 'sans', 'dyslexic'].includes(normalized.font) ? normalized.font : defaults.font;
     normalized.fontSize = Math.round(clampNumber(normalized.fontSize, 15, 30, defaults.fontSize));
     normalized.lineHeight = clampNumber(normalized.lineHeight, 1.45, 2.25, defaults.lineHeight);
@@ -88,7 +91,8 @@
     library: $('#libraryModal'),
     bookmarks: $('#bookmarksModal'),
     progress: $('#progressModal'),
-    study: $('#studyDeskModal')
+    study: $('#studyDeskModal'),
+    language: $('#languageLearningModal')
   };
 
   function cacheUrlKey(rawUrl) {
@@ -268,6 +272,11 @@
 
   function applySettings() {
     document.body.dataset.theme = settings.theme;
+    document.body.dataset.trueBlack = String(Boolean(settings.trueBlack && settings.theme === 'moonlit'));
+    const themeColor = ({ washi: '#f3efe5', xuan: '#f1e7d3', library: '#eee3cc', zen: '#f0f3ee', moonlit: settings.trueBlack ? '#000000' : '#1b2225' })[settings.theme] || '#f0f3ee';
+    const themeMeta = document.querySelector('meta[name="theme-color"]'); if (themeMeta) themeMeta.content = themeColor;
+    const trueBlackWrap = $('#themeTrueBlackWrap'); if (trueBlackWrap) trueBlackWrap.hidden = settings.theme !== 'moonlit';
+    const trueBlackInput = $('#themeTrueBlack'); if (trueBlackInput) trueBlackInput.checked = Boolean(settings.trueBlack);
     document.body.classList.toggle('font-sans', settings.font === 'sans');
     document.body.classList.toggle('font-dyslexic', settings.font === 'dyslexic');
     document.body.classList.toggle('focus-mode', Boolean(settings.focusMode));
@@ -305,6 +314,7 @@
     settings = normalizeSettings({ ...settings, [key]: value });
     save(STORAGE.settings, settings);
     applySettings();
+    if (key === 'theme' || key === 'trueBlack') window.dispatchEvent(new CustomEvent('folio:theme-change', { detail: { theme: settings.theme, trueBlack: settings.trueBlack } }));
   }
 
   function openModal(name) {
@@ -319,6 +329,7 @@
     if (name === 'bookmarks') renderBookmarks();
     if (name === 'progress') window.FolioProgress?.renderDashboard();
     if (name === 'study') window.FolioStudyDesk?.render();
+    if (name === 'language') window.FolioLanguageLearning?.render();
     if (name === 'contents') {
       htmlDiscoverOrigin = null; $('#discoverReturnWrap').hidden = true;
       renderToc($('#modalToc'), true);
@@ -1035,6 +1046,7 @@
   }
 
   function bindEvents() {
+    window.addEventListener('folio:pdf-theme-change', event => { const theme = event.detail?.theme; if (['washi','xuan','library','zen','moonlit'].includes(theme)) updateSetting('theme', theme); });
     $('#importForm').addEventListener('submit', event => {
       event.preventDefault();
       loadBook($('#bookUrl').value);
@@ -1080,6 +1092,7 @@
     $('#paragraphSpacing').addEventListener('change', event => updateSetting('paragraphSpacing', event.target.value));
     $('#focusMode').addEventListener('change', event => updateSetting('focusMode', event.target.checked));
     $('#dropCap').addEventListener('change', event => updateSetting('dropCap', event.target.checked));
+    $('#themeTrueBlack').addEventListener('change', event => updateSetting('trueBlack', event.target.checked));
     $('#resetSettings').addEventListener('click', () => {
       settings = { ...defaults };
       save(STORAGE.settings, settings);
@@ -1203,6 +1216,7 @@
   function startup() {
     save(STORAGE.settings, settings);
     applySettings();
+    window.dispatchEvent(new CustomEvent('folio:theme-change', { detail: { theme: settings.theme, trueBlack: settings.trueBlack } }));
     bindEvents();
     createSidebarRestoreButton();
     renderToc($('#tocNav'));
@@ -1232,7 +1246,21 @@
       };
     },
     getSectionForBlock(blockId) { return book ? getCurrentSectionForId(safeId(blockId || '')) : ''; },
+    getLanguageContent() {
+      if (!book) return null;
+      const document = {
+        key: `html:${cacheUrlKey(book.sourceUrl)}`, id: cacheUrlKey(book.sourceUrl), type: 'html',
+        title: book.title || 'Untitled book', author: book.author || '', sourceUrl: book.sourceUrl || ''
+      };
+      const blocks = (book.blocks || []).map((block, index) => ({
+        id: safeId(block.id || `block-${index}`), type: block.type || 'paragraph',
+        text: blockPlainText(block), section: getCurrentSectionForId(safeId(block.id || `block-${index}`)) || block.label || block.title || '',
+        page: null
+      })).filter(block => block.text && !['image'].includes(block.type));
+      return { document, blocks };
+    },
     openStudyDesk() { openModal('study'); },
+    openLanguageMode() { openModal('language'); },
     async navigateToStudyEntry(entry) {
       if (!entry || entry.type === 'pdf') return false;
       const url = String(entry.sourceUrl || '');

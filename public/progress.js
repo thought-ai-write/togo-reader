@@ -32,7 +32,7 @@
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const localDateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const dateOffset = (offset) => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() + offset); return date; };
-  const newState = () => ({ version: 1, goalMinutes: 20, books: {}, days: {}, sessions: [], activePlan: null, selectedPreset: null });
+  const newState = () => ({ version: 2, goalMinutes: 20, books: {}, days: {}, sessions: [], activePlan: null, selectedPreset: null });
   function readState() {
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
@@ -79,7 +79,9 @@
     if (typeof document.hasFocus === 'function' && !document.hasFocus()) return false;
     const backdrop = $('#modalBackdrop');
     const panel = $('#pdfPanelBackdrop');
-    if (backdrop && !backdrop.hidden) return false;
+    const languageModal = $('#languageLearningModal');
+    const speakingInLanguageMode = Boolean(languageModal && !languageModal.hidden && window.FolioLanguageLearning?.getState?.().speaking);
+    if (backdrop && !backdrop.hidden && !speakingInLanguageMode) return false;
     if (panel && !panel.hidden) return false;
     return Boolean(currentBook);
   }
@@ -127,9 +129,11 @@
     }
     lastPulseAt = Date.now();
     saveState();
+    try { window.dispatchEvent(new CustomEvent('folio:progress-book', { detail: { book: { ...currentBook } } })); } catch (_) {}
   }
   function updatePosition(position = {}) {
     if (!currentBook) return;
+    const previousPosition = currentBook.position;
     currentBook.progress = clamp(position.progress ?? currentBook.progress, 0, 100);
     currentBook.position = Math.max(0, Number(position.position ?? currentBook.position) || 0);
     currentBook.total = Math.max(0, Number(position.total ?? currentBook.total) || 0);
@@ -142,6 +146,7 @@
       activeSession.positionLabel = currentBook.positionLabel;
     }
     scheduleSaveState();
+    try { window.dispatchEvent(new CustomEvent('folio:progress-position', { detail: { book: { ...currentBook }, previousPosition, position: currentBook.position, total: currentBook.total, changed: previousPosition !== currentBook.position, at: currentBook.lastReadAt } })); } catch (_) {}
   }
   function pulse(now = Date.now()) {
     const elapsed = Math.floor((now - lastPulseAt) / 1000);
@@ -258,6 +263,7 @@
       button.classList.toggle('is-selected', selected);
       button.setAttribute('aria-pressed', String(selected));
     });
+    try { window.dispatchEvent(new CustomEvent('folio:progress-rendered')); } catch (_) {}
   }
   function setGoal(minutes) {
     state.goalMinutes = Math.round(clamp(minutes, 5, 120) / 5) * 5;
@@ -310,10 +316,31 @@
     window.addEventListener('pagehide', () => { pulse(); finishSession(); });
     window.setInterval(pulse, 15000);
   }
+  window.addEventListener('folio:listen-position', event => {
+    const detail = event.detail || {};
+    if (!currentBook || (detail.docType === 'pdf') !== (currentBook.type === 'pdf')) return;
+    const position = currentBook.type === 'pdf' ? Math.max(1, Number(detail.page) || currentBook.position || 1) : Math.max(1, Number(detail.index) + 1 || currentBook.position || 1);
+    const total = currentBook.type === 'pdf' ? Math.max(1, Number(currentBook.total) || Number(detail.pageCount) || 1) : Math.max(1, Number(detail.count) || currentBook.total || 1);
+    updatePosition({
+      position, total,
+      progress: currentBook.type === 'pdf' ? currentBook.progress : (Number(detail.index) + 1) / total * 100,
+      positionLabel: currentBook.type === 'pdf' ? `Page ${position} · Listening sentence ${Number(detail.index) + 1}` : `${detail.section || 'Listening'} · Sentence ${Number(detail.index) + 1}`
+    });
+  });
+  window.addEventListener('folio:prepare-state-restore', () => { finishSession(); activeSession = null; saveState(); });
+  window.addEventListener('folio:state-restored', () => {
+    state = readState();
+    activeSession = null;
+    lastPulseAt = Date.now();
+    if (currentBook && state.books[currentBook.id]) currentBook = { ...currentBook, ...state.books[currentBook.id] };
+    renderDashboard();
+  });
   const api = {
     setBook, updatePosition, setGoal, applyPreset, renderDashboard, dispatchResume,
     getSnapshot: () => JSON.parse(JSON.stringify(state)),
     getBook: id => state.books[id] ? { ...state.books[id] } : null,
+    getCurrentBook: () => currentBook ? { ...currentBook } : null,
+    reloadState: () => { state = readState(); renderDashboard(); },
     formatDuration, streakDays, pulse
   };
   window.FolioProgress = api;

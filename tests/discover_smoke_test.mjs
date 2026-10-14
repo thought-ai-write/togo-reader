@@ -77,7 +77,7 @@ test('Discovery styling supports responsive skim cards and visible, accessible n
 });
 
 test('release metadata and offline shell were bumped for discovery assets', () => {
-  assert.equal(JSON.parse(pkg).version, '1.10.1');
-  assert.match(sw, /folio-shell-v15/);
+  assert.equal(JSON.parse(pkg).version, '1.15.0');
+  assert.match(sw, /folio-shell-v22/);
   assert.match(roadmap, /Skim & Discover/);
 });

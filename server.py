@@ -402,6 +402,28 @@ class ReaderHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         from urllib.parse import urlsplit
         parsed = urlsplit(self.path)
+        if parsed.path == "/audio/folio-lofi-loop.mp3":
+            audio_path = WEB_ROOT / "audio" / "folio-lofi-loop.mp3"
+            try:
+                data = audio_path.read_bytes()
+            except FileNotFoundError:
+                return self._json(404, {"ok": False, "error": "Bundled ambience track not found."})
+            range_header = self.headers.get("Range", "")
+            match = re.match(r"^bytes=(\d*)-(\d*)$", range_header.strip()) if range_header else None
+            if range_header and not match:
+                self.send_response(416); self.send_header("Content-Range", f"bytes */{len(data)}"); self.send_header("Content-Length", "0"); self.send_header("Accept-Ranges", "bytes"); self.end_headers(); return
+            if match:
+                left, right = match.groups()
+                if not left and not right:
+                    self.send_response(416); self.send_header("Content-Range", f"bytes */{len(data)}"); self.send_header("Content-Length", "0"); self.end_headers(); return
+                if not left:
+                    suffix = int(right); start = max(0, len(data) - suffix); end = len(data) - 1
+                else:
+                    start = int(left); end = min(int(right), len(data)-1) if right else len(data)-1
+                if start >= len(data) or end < start:
+                    self.send_response(416); self.send_header("Content-Range", f"bytes */{len(data)}"); self.send_header("Content-Length", "0"); self.end_headers(); return
+                body = data[start:end+1]; self.send_response(206); self.send_header("Content-Type", "audio/mpeg"); self.send_header("Content-Length", str(len(body))); self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}"); self.send_header("Accept-Ranges", "bytes"); self.send_header("Cache-Control", "public, max-age=31536000, immutable"); self.send_header("X-Content-Type-Options", "nosniff"); self.end_headers(); self.wfile.write(body); return
+            self.send_response(200); self.send_header("Content-Type", "audio/mpeg"); self.send_header("Content-Length", str(len(data))); self.send_header("Accept-Ranges", "bytes"); self.send_header("Cache-Control", "public, max-age=31536000, immutable"); self.send_header("X-Content-Type-Options", "nosniff"); self.end_headers(); self.wfile.write(data); return
         if parsed.path == "/api/health":
             return self._json(200, {"ok": True, "name": "Folio Reader"})
         if parsed.path == "/api/book":
@@ -436,7 +458,7 @@ class ReaderHandler(BaseHTTPRequestHandler):
         if parsed.path in {"/", "/index.html"}:
             path = WEB_ROOT / "index.html"
             content_type = "text/html; charset=utf-8"
-        elif parsed.path in {"/style.css", "/app.js", "/progress.js", "/pdf-reader.js", "/study-desk.js", "/sw.js", "/site.webmanifest"}:
+        elif parsed.path in {"/style.css", "/app.js", "/progress.js", "/pdf-reader.js", "/study-desk.js", "/language-learning.js", "/pwa.js", "/reading-queue.js", "/backup-restore.js", "/listen-follow.js", "/technical-pdf.js", "/ambient-sound.js", "/sw.js", "/site.webmanifest"}:
             path = WEB_ROOT / parsed.path.lstrip("/")
             if path.suffix == ".css":
                 content_type = "text/css; charset=utf-8"
@@ -447,6 +469,9 @@ class ReaderHandler(BaseHTTPRequestHandler):
         elif parsed.path == "/favicon.svg":
             path = WEB_ROOT / "favicon.svg"
             content_type = "image/svg+xml"
+        elif parsed.path in {"/icons/folio-192.png", "/icons/folio-512.png", "/icons/folio-512-maskable.png"}:
+            path = WEB_ROOT / parsed.path.lstrip("/")
+            content_type = "image/png"
         else:
             return self._json(404, {"ok": False, "error": "Not found"})
         try:

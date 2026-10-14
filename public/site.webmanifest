@@ -1,10 +1,19 @@
 {
-  "name": "Folio Reader",
+  "id": "/",
+  "name": "Folio Reader — Books & PDFs",
   "short_name": "Folio",
-  "description": "A fast, customizable Project Gutenberg reader with offline book storage.",
-  "start_url": "/",
+  "description": "A focused, customizable book and PDF reader with offline reading, research notes, and language learning.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f7f5ef",
-  "theme_color": "#f7f5ef",
-  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f0f3ee",
+  "theme_color": "#f0f3ee",
+  "categories": ["books", "education", "productivity"],
+  "icons": [
+    { "src": "/icons/folio-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/folio-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/folio-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

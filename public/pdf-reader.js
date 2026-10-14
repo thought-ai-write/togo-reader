@@ -43,7 +43,7 @@ const FONT_CHOICES = [
 ];
 const FONT_BY_VALUE = Object.fromEntries(FONT_CHOICES.map(font => [font.value, font]));
 const defaultSettings = {
-  theme: 'paper', font: 'literary', fontSize: 19, lineHeight: 1.75,
+  theme: 'zen', trueBlack: false, font: 'literary', fontSize: 19, lineHeight: 1.75,
   textWidth: 720, textAlign: 'left', paragraphSpacing: 1.15
 };
 function safeParse(key, fallback) {
@@ -57,7 +57,8 @@ function writeLocal(key, value) {
 function normalizeSettings(value) {
   const raw = value && typeof value === 'object' ? value : {};
   return {
-    theme: ['paper', 'sepia', 'night', 'black'].includes(raw.theme) ? raw.theme : defaultSettings.theme,
+    theme: ['washi','xuan','library','zen','moonlit'].includes(raw.theme) ? raw.theme : ({paper:'zen',sepia:'library',night:'moonlit',black:'moonlit'}[raw.theme] || defaultSettings.theme),
+    trueBlack: typeof raw.trueBlack === 'boolean' ? raw.trueBlack : raw.theme === 'black',
     font: Object.hasOwn(FONT_BY_VALUE, raw.font) ? raw.font : defaultSettings.font,
     fontSize: Math.round(clamp(raw.fontSize ?? defaultSettings.fontSize, 14, 34)),
     lineHeight: clamp(raw.lineHeight ?? defaultSettings.lineHeight, 1.25, 2.3),
@@ -77,6 +78,8 @@ let currentFileArrayBuffer = null;
 let currentPage = 1;
 let zoomMode = 'width';
 let viewMode = 'scroll';
+let technicalRenderToken = 0;
+const technicalForcePages = new Set();
 let rotation = 0;
 let activePanel = null;
 let outlineEntries = [];
@@ -157,14 +160,17 @@ function setPdfMode(active, persistMode = true) {
 }
 function updatePdfTheme() {
   const shell = $('#pdfReaderShell');
-  shell.dataset.pdfTheme = pdfSettings.theme;
+  const globalTheme = (() => { try { const value = JSON.parse(localStorage.getItem('folio-settings-v1') || '{}'); return { theme: ['washi','xuan','library','zen','moonlit'].includes(value.theme) ? value.theme : ({paper:'zen',sepia:'library',night:'moonlit',black:'moonlit'}[value.theme] || pdfSettings.theme), trueBlack: Boolean(value.trueBlack) }; } catch (_) { return { theme: pdfSettings.theme, trueBlack: pdfSettings.trueBlack }; } })();
+  pdfSettings.theme = globalTheme.theme; pdfSettings.trueBlack = globalTheme.trueBlack;
+  shell.dataset.pdfTheme = pdfSettings.theme; shell.dataset.trueBlack = String(Boolean(pdfSettings.trueBlack && pdfSettings.theme === 'moonlit'));
   shell.style.setProperty('--pdf-text-size', `${pdfSettings.fontSize}px`);
   shell.style.setProperty('--pdf-line-height', String(pdfSettings.lineHeight));
   shell.style.setProperty('--pdf-reflow-width', `${pdfSettings.textWidth}px`);
   shell.style.setProperty('--pdf-paragraph-gap', `${pdfSettings.paragraphSpacing * 0.48}em`);
   shell.style.setProperty('--pdf-text-align', pdfSettings.textAlign);
   shell.dataset.pdfFont = pdfSettings.font;
-  shell.style.setProperty('--pdf-font-family', FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack);
+  const themeFont = ({ washi: '"Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",Georgia,serif', xuan: '"Songti SC",STSong,SimSun,"Noto Serif CJK SC",Georgia,serif', library: '"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif', zen: 'Georgia,"Times New Roman",serif', moonlit: 'Georgia,"Times New Roman",serif' })[pdfSettings.theme];
+  shell.style.setProperty('--pdf-font-family', pdfSettings.font === 'literary' ? themeFont : (FONT_BY_VALUE[pdfSettings.font]?.stack || themeFont));
   shell.classList.toggle('pdf-font-accessible', pdfSettings.font === 'dyslexic');
 }
 function applyPdfSettings() {
@@ -579,6 +585,7 @@ function visiblePageCandidate() {
 }
 function updateCurrentPage(pageNumber, save = true) {
   if (!pdfDocument) return;
+  const previousPage = currentPage;
   const next = Math.round(clamp(pageNumber, 1, pdfDocument.numPages));
   if (next !== currentPage) currentPage = next;
   $('#pdfPageInput').value = String(currentPage);
@@ -586,10 +593,11 @@ function updateCurrentPage(pageNumber, save = true) {
   setStatus(`Page ${currentPage} of ${pdfDocument.numPages} · ${percent}%`);
   window.FolioProgress?.updatePosition({ progress: percent, position: currentPage, total: pdfDocument.numPages, positionLabel: `Page ${currentPage} of ${pdfDocument.numPages}` });
   if (save) queuePositionSave();
+  if (viewMode === 'technical' && previousPage !== currentPage) void renderTechnicalPage(currentPage);
   refreshNearbyPages();
 }
 function refreshNearbyPages() {
-  if (!pdfDocument || ['reflow', 'smart'].includes(viewMode)) return;
+  if (!pdfDocument || ['reflow', 'smart', 'technical'].includes(viewMode)) return;
   const start = viewMode === 'single' ? currentPage : Math.max(1, currentPage - 2);
   const end = viewMode === 'single' ? currentPage : Math.min(pdfDocument.numPages, currentPage + 3);
   for (let page = start; page <= end; page++) void renderPage(page);
@@ -734,7 +742,8 @@ function setPageVisibilityForMode() {
   const frames = $$('.pdf-page-frame', $('#pdfPages'));
   frames.forEach(frame => { frame.hidden = viewMode === 'single' && Number(frame.dataset.page) !== currentPage; });
   $('#pdfReflowContent').hidden = !['reflow', 'smart'].includes(viewMode);
-  $('#pdfPages').hidden = ['reflow', 'smart'].includes(viewMode);
+  $('#pdfTechnicalLayout').hidden = viewMode !== 'technical';
+  $('#pdfPages').hidden = ['reflow', 'smart', 'technical'].includes(viewMode);
   if (pageObserver) {
     frames.forEach(frame => {
       try { pageObserver.unobserve(frame); } catch (_) { /* ignore */ }
@@ -748,7 +757,8 @@ function goToPage(pageNumber, smooth = true) {
   currentPage = page;
   $('#pdfPageInput').value = String(page);
   if (viewMode === 'single') setPageVisibilityForMode();
-  if (['reflow', 'smart'].includes(viewMode)) {
+  if (viewMode === 'technical') { void renderTechnicalPage(page); }
+  else if (['reflow', 'smart'].includes(viewMode)) {
     const section = $(`.pdf-reflow-page[data-page="${page}"]`);
     const target = section?.dataset.flow === 'prose' ? $('.pdf-reflow-paragraph', section) || section : section;
     if (target) {
@@ -814,14 +824,25 @@ function rotatePages() {
     }
     rerenderNearbyPages();
   }
+  if (viewMode === 'technical') void renderTechnicalPage(currentPage);
   queuePositionSave();
 }
 function updateViewMode(nextMode) {
-  viewMode = ['scroll', 'single', 'reflow', 'smart'].includes(nextMode) ? nextMode : 'scroll';
+  viewMode = ['scroll', 'single', 'reflow', 'smart', 'technical'].includes(nextMode) ? nextMode : 'scroll';
   $('#pdfViewMode').value = viewMode;
-  if (['reflow', 'smart'].includes(viewMode)) {
+  const technical = viewMode === 'technical';
+  $('#pdfTechnicalLayout').hidden = !technical;
+  $('#pdfViewport').classList.toggle('pdf-technical-active', technical);
+  if (technical) {
     extractionGeneration++;
     $('#pdfPages').hidden = true;
+    $('#pdfReflowContent').hidden = true;
+    $('#pdfTechnicalLayout').hidden = false;
+    void renderTechnicalPage(currentPage);
+  } else if (['reflow', 'smart'].includes(viewMode)) {
+    extractionGeneration++;
+    $('#pdfPages').hidden = true;
+    $('#pdfTechnicalLayout').hidden = true;
     $('#pdfReflowContent').hidden = false;
     if (!textBlocks.length) {
       reflowPromise = buildReflowText().catch(error => {
@@ -830,12 +851,89 @@ function updateViewMode(nextMode) {
     } else { renderReflowBlocks(); observeReflowPages(); }
   } else {
     extractionGeneration++;
+    $('#pdfTechnicalLayout').hidden = true;
     $('#pdfReflowContent').hidden = true;
     $('#pdfPages').hidden = false;
+    $('#pdfViewport').classList.remove('pdf-technical-active');
     setPageVisibilityForMode();
     refreshNearbyPages();
   }
   queuePositionSave();
+}
+
+async function renderTechnicalPage(pageNumber) {
+  if (!pdfDocument || !currentRecord || viewMode !== 'technical') return;
+  const pageNo = Math.round(clamp(pageNumber, 1, pdfDocument.numPages));
+  const token = ++technicalRenderToken;
+  const pdfAtStart = pdfDocument;
+  const recordId = currentRecord.id;
+  const layout = $('#pdfTechnicalLayout');
+  const canvas = $('#pdfTechnicalCanvas');
+  const context = canvas?.getContext('2d', { alpha: false });
+  if (!layout || !canvas || !context) return;
+  $('#pdfTechnicalPageLabel').textContent = `Page ${pageNo} of ${pdfAtStart.numPages}`;
+  $('#pdfTechnicalBlocks').innerHTML = '<p class="pdf-technical-pending">Analyzing page structure…</p>';
+  $('#pdfTechnicalConfidence').textContent = 'Analyzing…';
+  $('#pdfTechnicalWarning').hidden = true;
+  $('#pdfTechnicalTryText').hidden = true;
+  $('#pdfTechnicalFallbackBanner').hidden = true;
+  layout.classList.remove('is-fallback');
+  try {
+    const page = await pdfAtStart.getPage(pageNo);
+    if (token !== technicalRenderToken || pdfAtStart !== pdfDocument || recordId !== currentRecord?.id) return;
+    const base = page.getViewport({ scale: 1, rotation });
+    const sourcePane = $('#pdfTechnicalSourceScroll');
+    const maxWidth = Math.max(260, (sourcePane?.clientWidth || 620) - 28);
+    let scale = Math.min(1.5, maxWidth / Math.max(1, base.width));
+    if (zoomMode !== 'width' && zoomMode !== 'page') scale = Math.min(2, Number(zoomMode) || scale);
+    if (zoomMode === 'page') scale = Math.min(scale, Math.max(180, (sourcePane?.clientHeight || 700) - 24) / Math.max(1, base.height));
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    let viewport = page.getViewport({ scale: scale * dpr, rotation });
+    if (viewport.width * viewport.height > MAX_CANVAS_PIXELS) {
+      const downscale = Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height));
+      viewport = page.getViewport({ scale: scale * dpr * downscale, rotation });
+    }
+    canvas.width = Math.max(1, Math.floor(viewport.width)); canvas.height = Math.max(1, Math.floor(viewport.height));
+    const cssScale = 1 / dpr;
+    canvas.style.width = `${Math.floor(viewport.width * cssScale)}px`;
+    canvas.style.height = `${Math.floor(viewport.height * cssScale)}px`;
+    await page.render({ canvasContext: context, viewport, background: 'rgb(255,255,255)' }).promise;
+    if (token !== technicalRenderToken || pdfAtStart !== pdfDocument || recordId !== currentRecord?.id) return;
+    const block = await extractPageText(pageNo);
+    if (token !== technicalRenderToken || pdfAtStart !== pdfDocument || recordId !== currentRecord?.id) return;
+    const analysis = window.FolioTechnicalPDF?.analyze?.(block) || { percent: block?.text ? 70 : 0, tier: block?.text ? 'medium' : 'low', fallback: !block?.text, reasons: [block?.reason || 'Text reconstruction could not be scored.'] };
+    $('#pdfTechnicalConfidence').textContent = `${analysis.percent}% confidence`;
+    $('#pdfTechnicalConfidence').className = `pdf-confidence is-${analysis.tier}`;
+    const forceText = technicalForcePages.has(pageNo);
+    const fallback = Boolean(analysis.fallback && !forceText);
+    layout.classList.toggle('is-fallback', fallback);
+    $('#pdfTechnicalTryText').hidden = !fallback || !block?.text;
+    $('#pdfTechnicalFallbackBanner').hidden = !fallback;
+    $('#pdfTechnicalFallbackMessage').textContent = `Original page shown: ${analysis.percent}% reconstruction confidence. ${analysis.reasons?.join(' ') || 'Extracted layout may be incomplete.'}`;
+    $('#pdfTechnicalFallbackTryText').hidden = !fallback || !block?.text;
+    if (fallback) {
+      $('#pdfTechnicalWarning').hidden = false;
+      $('#pdfTechnicalWarning').textContent = `Folio is showing the original page because reconstruction confidence is low. ${analysis.reasons?.join(' ') || 'Verify complex content against the source.'}`;
+      $('#pdfTechnicalBlocks').replaceChildren();
+      const safe = document.createElement('p'); safe.className = 'pdf-technical-fallback-copy'; safe.textContent = 'The original page remains the source of truth. Use “Try reconstructed text anyway” only if you are comfortable checking its order yourself.'; $('#pdfTechnicalBlocks').appendChild(safe);
+    } else {
+      $('#pdfTechnicalWarning').hidden = !analysis.reasons?.length || analysis.tier === 'high';
+      $('#pdfTechnicalWarning').textContent = analysis.reasons?.join(' ') || 'Text appears readable.';
+      if (window.FolioTechnicalPDF?.render) window.FolioTechnicalPDF.render(block, $('#pdfTechnicalBlocks'));
+      else { $('#pdfTechnicalBlocks').textContent = block?.text || 'No selectable text found.'; }
+    }
+  } catch (error) {
+    if (token !== technicalRenderToken) return;
+    layout.classList.add('is-fallback');
+    $('#pdfTechnicalConfidence').textContent = 'Original page';
+    $('#pdfTechnicalConfidence').className = 'pdf-confidence is-low';
+    $('#pdfTechnicalWarning').hidden = false;
+    $('#pdfTechnicalWarning').textContent = `Could not reconstruct this page: ${error?.message || 'unknown extraction error'}. The original remains available.`;
+    $('#pdfTechnicalFallbackBanner').hidden = false;
+    $('#pdfTechnicalFallbackMessage').textContent = `Showing the original page because text reconstruction failed. ${error?.message || ''}`;
+    $('#pdfTechnicalFallbackTryText').hidden = true;
+    $('#pdfTechnicalBlocks').replaceChildren();
+  }
 }
 function median(values) {
   if (!values.length) return 12;
@@ -861,6 +959,14 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
     const previous = lines[lines.length - 1];
     if (previous && Math.abs(previous.y - item.y) < Math.max(2, Math.min(previous.fontSize, item.fontSize) * 0.28)) {
       const gap = item.x - previous.right;
+      // PDF.js often emits each column as separate text items on the same baseline.
+      // Do not concatenate across a wide horizontal gutter: doing so destroys the
+      // very geometry needed to recover multi-column reading order.
+      const columnLikeGap = gap > Math.max(Math.max(previous.fontSize, item.fontSize) * 2.8, pageWidth * 0.035);
+      if (columnLikeGap) {
+        lines.push({ ...item });
+        continue;
+      }
       const separator = gap > Math.max(1.5, item.fontSize * 0.12) && previous.text && !/[\s\-‐‑]$/.test(previous.text) && !/^[,.;:!?)]/.test(item.text) ? ' ' : '';
       previous.text += `${separator}${item.text}`;
       previous.right = Math.max(previous.right, item.right);
@@ -870,8 +976,10 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
   }
   lines.sort((a, b) => Math.abs(a.y - b.y) < 2 ? a.x - b.x : b.y - a.y);
   const usableWidth = Math.max(pageWidth, ...lines.map(line => line.right));
+  const typicalFont = median(lines.map(line => line.fontSize));
+  const isHeading = line => line.fontSize >= typicalFont * 1.2 && line.text.trim().length < 105 && !/[.!?]$/.test(line.text.trim());
   const leftColumn = lines.filter(line => line.x < usableWidth * 0.43);
-  const rightColumn = lines.filter(line => line.x > usableWidth * 0.52 && line.x < usableWidth * 0.88);
+  const rightColumn = lines.filter(line => line.x > usableWidth * 0.52 && line.x < usableWidth * 0.9);
   const hasColumns = lines.length >= 10 && leftColumn.length >= 5 && rightColumn.length >= 5 && Math.abs(median(leftColumn.map(x => x.x)) - median(rightColumn.map(x => x.x))) > usableWidth * 0.25;
   const shortLineRatio = lines.length ? lines.filter(line => line.text.length < 32).length / lines.length : 0;
   const likelyTable = !hasColumns && lines.length >= 8 && shortLineRatio > 0.62 && new Set(lines.map(line => Math.round(line.x / 8))).size >= 3;
@@ -880,7 +988,34 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
   let reason = '';
   if (hasColumns) {
     layout = 'columns'; reason = 'This page appears to use multiple columns.';
-    orderedLines = [...leftColumn, ...lines.filter(line => line.x >= usableWidth * 0.43 && line.x <= usableWidth * 0.52), ...rightColumn]
+    const leftStart = median(leftColumn.map(line => line.x));
+    const rightStart = median(rightColumn.map(line => line.x));
+    const columnCut = (leftStart + rightStart) / 2;
+    // Wide lines and prominent headings can span both columns. Keep these at their
+    // vertical position and read the column segment above/below them in column order.
+    const isSpanningLine = line => {
+      const width = Math.max(0, line.right - line.x);
+      return (line.x < usableWidth * 0.44 && line.right > usableWidth * 0.72) ||
+        (isHeading(line) && width > usableWidth * 0.28);
+    };
+    const spanning = lines.filter(isSpanningLine).sort((a, b) => b.y - a.y);
+    const spanningSet = new Set(spanning);
+    const regular = lines.filter(line => !spanningSet.has(line));
+    const sortColumnSegment = segment => {
+      const left = segment.filter(line => line.x < columnCut).sort((a, b) => b.y - a.y);
+      const right = segment.filter(line => line.x >= columnCut).sort((a, b) => b.y - a.y);
+      return [...left, ...right];
+    };
+    orderedLines = [];
+    let upperBound = Infinity;
+    for (const spanLine of spanning) {
+      const segment = regular.filter(line => line.y < upperBound && line.y > spanLine.y);
+      orderedLines.push(...sortColumnSegment(segment), spanLine);
+      upperBound = spanLine.y;
+    }
+    orderedLines.push(...sortColumnSegment(regular.filter(line => line.y <= upperBound)));
+    // Fallback to ordinary column grouping when the heuristic found no spanning rows.
+    if (!orderedLines.length) orderedLines = [...leftColumn, ...lines.filter(line => line.x >= usableWidth * 0.43 && line.x <= usableWidth * 0.52), ...rightColumn]
       .sort((a, b) => {
         const aCol = a.x < usableWidth * 0.43 ? 0 : (a.x > usableWidth * 0.52 ? 2 : 1);
         const bCol = b.x < usableWidth * 0.43 ? 0 : (b.x > usableWidth * 0.52 ? 2 : 1);
@@ -890,10 +1025,8 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
   const gaps = [];
   for (let i = 1; i < orderedLines.length; i++) gaps.push(Math.abs(orderedLines[i - 1].y - orderedLines[i].y));
   const normalGap = median(gaps.filter(value => value > 0.2 && value < 80));
-  const typicalFont = median(orderedLines.map(line => line.fontSize));
   const paragraphs = [];
   const paragraphKinds = [];
-  const isHeading = line => line.fontSize >= typicalFont * 1.2 && line.text.trim().length < 105 && !/[.!?]$/.test(line.text.trim());
   let current = orderedLines[0].text.trim();
   let currentStartX = orderedLines[0].x;
   let currentKind = isHeading(orderedLines[0]) ? 'heading' : 'paragraph';
@@ -904,7 +1037,7 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
     const lineBreak = hasColumns && Math.abs(previous.x - line.x) > usableWidth * 0.25;
     const gapBreak = gap > Math.max(normalGap * 1.8, Math.max(previous.fontSize, line.fontSize) * 1.4);
     const indentBreak = line.x - currentStartX > Math.max(14, line.fontSize * 1.1) && /[.!?…:;]["')\]]?$/.test(previous.text.trim());
-    const headingBreak = isHeading(line) && line.fontSize > previous.fontSize * 1.08;
+    const headingBreak = (isHeading(line) && line.fontSize > previous.fontSize * 1.08) || isHeading(previous);
     if (lineBreak || gapBreak || indentBreak || headingBreak) {
       if (current.trim()) { paragraphs.push(current.trim()); paragraphKinds.push(currentKind); }
       current = line.text.trim();
@@ -1664,7 +1797,7 @@ function renderPanel(name, preloadedRecords = null) {
     $('#pdfPanelTitle').textContent = 'Display and formatting';
     panel.innerHTML = `
       <div class="pdf-settings-preview"><span>Aa</span><div><strong>Reading appearance</strong><small>Original pages retain their layout. Typography controls apply in Smart Reading and Reflow Text.</small></div></div>
-      <div class="pdf-setting-row"><label>Page surround</label><div class="pdf-theme-options">${[['paper','Paper'],['sepia','Sepia'],['night','Night'],['black','OLED']].map(([value,label]) => `<button type="button" class="pdf-theme-choice ${pdfSettings.theme === value ? 'selected' : ''}" data-pdf-setting="theme" data-value="${value}">${label}</button>`).join('')}</div></div>
+      <div class="pdf-setting-row"><label>Page surround</label><div class="pdf-theme-options">${[['washi','Japanese Washi'],['xuan','Chinese Xuan'],['library','Scholar’s Library'],['zen','Zen Minimal'],['moonlit','Moonlit Ink']].map(([value,label]) => `<button type="button" class="pdf-theme-choice ${pdfSettings.theme === value ? 'selected' : ''}" data-pdf-setting="theme" data-value="${value}">${label}</button>`).join('')}</div></div>
       <div class="pdf-setting-row"><label for="pdfFont">Reading font</label><select id="pdfFont" data-pdf-setting="font">${FONT_CHOICES.map(font => `<option value="${font.value}" ${pdfSettings.font===font.value?'selected':''}>${font.label}</option>`).join('')}</select><p class="pdf-font-sample" id="pdfFontSample" style="font-family:${escapeHtml(FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack)}">A careful reader makes room for every word.</p></div>
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfFontSize">Text size</label><output id="pdfFontSizeOut">${pdfSettings.fontSize}px</output></div><input id="pdfFontSize" type="range" min="14" max="34" step="1" value="${pdfSettings.fontSize}" data-pdf-setting="fontSize"></div>
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfLineHeight">Line spacing</label><output id="pdfLineHeightOut">${pdfSettings.lineHeight.toFixed(2)}×</output></div><input id="pdfLineHeight" type="range" min="1.25" max="2.3" step="0.05" value="${pdfSettings.lineHeight}" data-pdf-setting="lineHeight"></div>
@@ -1796,7 +1929,7 @@ async function openPdfBlob(blob, metadata = {}) {
     const saved = readPdfState(id);
     currentPage = Math.round(clamp(saved.page || 1, 1, pdfDocument.numPages));
     zoomMode = ['width', 'page'].includes(saved.zoomMode) ? saved.zoomMode : String(clamp(saved.zoomMode || 1, 0.35, 3));
-    viewMode = ['scroll', 'single', 'reflow', 'smart'].includes(saved.viewMode) ? saved.viewMode : 'scroll';
+    viewMode = ['scroll', 'single', 'reflow', 'smart', 'technical'].includes(saved.viewMode) ? saved.viewMode : 'scroll';
     rotation = [0, 90, 180, 270].includes(saved.rotation) ? saved.rotation : 0;
     if (saved.settings && typeof saved.settings === 'object') { pdfSettings = normalizeSettings(saved.settings); writeLocal(PDF_SETTINGS_KEY, pdfSettings); }
     applyPdfSettings();
@@ -1823,7 +1956,7 @@ async function openPdfBlob(blob, metadata = {}) {
     setLoading(false);
     $('#pdfEmptyState').hidden = true;
     $('#pdfViewport').hidden = false;
-    if (['reflow', 'smart'].includes(viewMode)) updateViewMode(viewMode);
+    if (['reflow', 'smart', 'technical'].includes(viewMode)) updateViewMode(viewMode);
     setStatus(`Page ${currentPage} of ${pdfDocument.numPages}${pdfCacheAvailable ? ' · saved on this device' : ' · session only'}`);
     if (pdfCacheAvailable) {
       try { localStorage.setItem(LAST_PDF_KEY, id); localStorage.setItem(LAST_MODE_KEY, 'pdf'); } catch (_) { /* optional */ }
@@ -1950,7 +2083,7 @@ window.addEventListener('folio:apply-reading-preset', event => {
   if (!details.pdfSettings) return;
   pdfSettings = normalizeSettings({ ...pdfSettings, ...details.pdfSettings });
   savePdfSettings();
-  if (pdfDocument && details.viewMode && ['scroll', 'single', 'reflow', 'smart'].includes(details.viewMode)) updateViewMode(details.viewMode);
+  if (pdfDocument && details.viewMode && ['scroll', 'single', 'reflow', 'smart', 'technical'].includes(details.viewMode)) updateViewMode(details.viewMode);
 });
 window.addEventListener('folio:resume-reading', event => {
   const item = event.detail || {};
@@ -1983,7 +2116,7 @@ function bindEvents() {
   });
   document.addEventListener('click', async event => {
     const panelTrigger = event.target.closest('[data-pdf-panel]');
-    if (panelTrigger) { event.preventDefault(); if (panelTrigger.dataset.pdfPanel === 'study') window.FolioStudyDesk?.open(); else openPdfPanel(panelTrigger.dataset.pdfPanel); return; }
+    if (panelTrigger) { event.preventDefault(); if (panelTrigger.dataset.pdfPanel === 'study') window.FolioStudyDesk?.open(); else if (panelTrigger.dataset.pdfPanel === 'language') window.FolioLanguageLearning?.open(); else openPdfPanel(panelTrigger.dataset.pdfPanel); return; }
     const discoverTabButton = event.target.closest('[data-pdf-discover-tab]');
     if (discoverTabButton) { discoverTab = discoverTabButton.dataset.pdfDiscoverTab === 'skim' ? 'skim' : 'outline'; renderPdfDiscoverPanelContent(); if (discoverTab === 'skim' && !pdfSkimItems.length && !getPdfSkimCache()[currentRecord?.id]) renderPdfDiscoverPanelContent(); return; }
     if (event.target.closest('[data-pdf-discover-build]')) { void buildPdfSkimGuide(); return; }
@@ -2039,7 +2172,7 @@ function bindEvents() {
     const settingChoice = event.target.closest('[data-pdf-setting][data-value]');
     if (settingChoice) {
       const key = settingChoice.dataset.pdfSetting, val = settingChoice.dataset.value;
-      if (key === 'theme') pdfSettings.theme = val;
+      if (key === 'theme') { pdfSettings.theme = val; window.dispatchEvent(new CustomEvent('folio:pdf-theme-change', { detail: { theme: val } })); }
       else if (key === 'font') pdfSettings.font = val;
       savePdfSettings();
       const sample = $('#pdfFontSample'); if (sample) sample.style.fontFamily = FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack;
@@ -2099,6 +2232,11 @@ function bindEvents() {
     rerenderNearbyPages(); queuePositionSave();
   });
   $('#pdfViewMode').addEventListener('change', event => updateViewMode(event.target.value));
+  $('#pdfTechnicalOriginalOnly')?.addEventListener('click', () => updateViewMode('single'));
+  const forceTechnicalText = () => { technicalForcePages.add(currentPage); void renderTechnicalPage(currentPage); };
+  $('#pdfTechnicalTryText')?.addEventListener('click', forceTechnicalText);
+  $('#pdfTechnicalFallbackTryText')?.addEventListener('click', forceTechnicalText);
+  $('#pdfTechnicalNextPage')?.addEventListener('click', () => goToPage(currentPage + 1));
   $('#pdfRotate').addEventListener('click', rotatePages);
   $('#pdfDownload').addEventListener('click', openDownload);
   $('#pdfFullscreen').addEventListener('click', async () => {
@@ -2126,7 +2264,7 @@ function bindEvents() {
   document.addEventListener('selectionchange', () => {
     if (pdfSelectionToolbar && !window.getSelection()?.toString().trim()) pdfSelectionToolbar.hidden = true;
   });
-  window.addEventListener('resize', () => { if (pdfDocument && !['reflow', 'smart'].includes(viewMode)) rerenderNearbyPages(); }, { passive: true });
+  window.addEventListener('resize', () => { if (!pdfDocument) return; if (viewMode === 'technical') void renderTechnicalPage(currentPage); else if (!['reflow', 'smart'].includes(viewMode)) rerenderNearbyPages(); }, { passive: true });
   window.addEventListener('folio:discover-return-pdf', () => restorePdfDiscoverOrigin());
   window.addEventListener('folio:pdf-search-navigate', event => navigatePdfSearch(Number(event.detail?.direction) || 1));
   window.addEventListener('folio:pdf-search-close', () => { pdfSearchMatches = []; pdfSearchMatchIndex = -1; $('#searchMatchNavigator').hidden = true; });
@@ -2169,6 +2307,25 @@ window.FolioPDFStudy = {
       updatedAt: state.updatedAt || Date.now()
     };
   },
+  async getLanguageContent(onProgress = () => {}, shouldCancel = () => false) {
+    if (!currentRecord || !pdfDocument) return null;
+    const recordId = currentRecord.id;
+    const docAtStart = pdfDocument;
+    const total = docAtStart.numPages;
+    const blocks = [];
+    for (let page = 1; page <= total; page++) {
+      if (shouldCancel() || recordId !== currentRecord?.id || docAtStart !== pdfDocument) return null;
+      let value = textBlocks[page - 1];
+      if (!value || value.pending || !Array.isArray(value.paragraphs)) value = await extractPageText(page);
+      if (shouldCancel() || recordId !== currentRecord?.id || docAtStart !== pdfDocument) return null;
+      textBlocks[page - 1] = value;
+      if (value.text) blocks.push({ id: `pdf-page-${page}`, type: value.complex ? 'complex' : 'paragraph', text: value.text, section: value.complex ? 'Complex page layout' : `Page ${page}`, page, complex: Boolean(value.complex) });
+      if (page % 3 === 0 || page === total) onProgress(page, total);
+      if (page % 3 === 0) { schedulePdfTextCache(); await new Promise(resolve => setTimeout(resolve, 0)); }
+    }
+    schedulePdfTextCache();
+    return { document: this.getCurrentDocument(), blocks };
+  },
   openAnnotation(id) { if (!(currentPdfState().annotations || []).some(item => item.id === id)) return false; void openAnnotation(id); return true; },
   navigateToPage(pageNumber) {
     if (!pdfDocument) return false;
@@ -2201,6 +2358,8 @@ window.FolioPDFStudy = {
   }
 };
 
+window.addEventListener('folio:theme-change', event => { const theme = event.detail?.theme; if (!['washi','xuan','library','zen','moonlit'].includes(theme)) return; pdfSettings.theme = theme; pdfSettings.trueBlack = Boolean(event.detail?.trueBlack); savePdfSettings(); applyPdfSettings(); });
+
 // This is intentionally a tiny, permanent dock. It is hidden outside PDF mode.
 function createPdfMobileDock() {
   const nav = document.createElement('nav');
@@ -2208,7 +2367,7 @@ function createPdfMobileDock() {
   nav.className = 'pdf-mobile-dock';
   nav.setAttribute('aria-label', 'PDF reader controls');
   nav.hidden = true;
-  nav.innerHTML = '<button type="button" id="pdfDockPrev"><span aria-hidden="true">‹</span><small>Previous</small></button><button type="button" id="pdfDockSave"><span aria-hidden="true">⌑</span><small>Save place</small></button><button type="button" id="pdfDockDisplay"><span aria-hidden="true">☷</span><small>Display</small></button><button type="button" id="pdfDockNext"><span aria-hidden="true">›</span><small>Next</small></button>';
+  nav.innerHTML = '<button type="button" id="pdfDockPrev"><span aria-hidden="true">‹</span><small>Previous</small></button><button type="button" id="pdfDockSave"><span aria-hidden="true">⌑</span><small>Save place</small></button><button type="button" id="pdfDockDisplay"><span aria-hidden="true">☷</span><small>Display</small></button><button type="button" id="pdfDockAmbient" data-ambient-open aria-label="Ambient sound"><span aria-hidden="true">♫</span><small>Ambient</small></button><button type="button" id="pdfDockNext"><span aria-hidden="true">›</span><small>Next</small></button>';
   document.querySelector('.app-frame').appendChild(nav);
 }
 

@@ -49,35 +49,36 @@ Folio should adapt to the reader's available time and reading intent without for
 - HTML book notes are indexed to their block/section and return to that source location. PDF annotations stay in the existing PDF state record; separate research notes are stored in `localStorage` under a document-scoped workspace key.
 - Local storage is bounded and users are advised to export backups. Data is not synchronized across devices.
 
-## Next feature set
+## Implemented in 1.14.0 — Technical PDF Mode
+**Goal:** make complex PDFs easier to read without hiding uncertainty or losing the source.
+- A layout-analysis helper estimates extraction confidence and provides reasons for the score.
+- It identifies likely column layouts and hints for captions, equations, code, and table-like content based on PDF.js text extraction.
+- Desktop Technical mode provides a split comparison with reconstructed text and an original PDF canvas; on narrow screens it collapses to a source-first single column.
+- Low-confidence pages, pages with no selectable text, and table-like layouts favor original-page display. The reader can access the source page directly.
+- Multi-column ordering uses text geometry heuristics, not semantic understanding. Equations, complex tables, figure placement, and scanned documents are not promised to reconstruct perfectly. The original PDF remains authoritative.
 
-### 3. Technical PDF Mode
-**Goal:** handle textbooks, manuals, papers, tables, and diagrams safely.
-- Better multi-column detection and an explicit left/right column order option.
-- Preserve formulas, code blocks, tables, footnotes, captions, and images as anchored blocks.
-- A two-pane view: reflowed text on one side and the original page on the other on larger screens; a one-tap source-page switch on mobile.
-- Confidence indicator when text reconstruction is uncertain, with easy fallback to the original page.
+## Implemented in 1.14.0 — Listen & Follow Along
+**Goal:** let a reader listen to a Gutenberg book or selectable PDF text while tracking the same reading position.
+- Reuses the existing Language Learning/Voice Studio engine instead of creating a separate TTS system.
+- Supports play/pause, previous/next unit, device-provided voices, speed and preferences, active sentence/paragraph highlighting, and a persistent position.
+- Word highlighting follows native speech boundary events where supplied by the browser; otherwise sentence highlighting is used.
+- PDF speech units preserve source-page references. OCR text can be used where it has already been extracted and cached.
+- Speech positions update the existing progress model so listening and reading resume together. Browser autoplay, word timing, and background playback vary by browser and operating system.
 
-### 4. Language Learning Mode
-**Goal:** support deliberate reading in a second language.
-- Sentence-by-sentence spacing and optional line focus.
-- Tap/select a word to copy it or open a user-configured dictionary URL.
-- Saved vocabulary list with source sentence and page reference.
-- Optional read-aloud for selected sentences.
+## Implemented in 1.14.0 — Reading Queue & Weekly Review
+**Goal:** connect reading activity to a practical plan without duplicate time accounting or false historical precision.
+- Local, manually ordered queue with add, reorder, remove, resume and per-document reading/completed/archived status.
+- Goal mode switches between active minutes (the existing progress timer) and unique reading locations/pages for the current day.
+- Weekly review aggregates recorded time, daily goal completion, active books and completed/archived items; metrics only use data available in the current/local records.
+- Completed and archived states are reversible and do not delete annotations, reading progress, or local document files.
 
-### 5. Listen & Follow Along
-**Goal:** make a book usable when the reader's eyes are occupied or tired.
-- Browser speech synthesis for selectable HTML/PDF extracted text.
-- Play/pause, speed, next paragraph, and follow-along paragraph highlighting.
-- Resume from the same paragraph/page after playback is interrupted.
-- Do not require audio permissions or download voice assets until the reader starts playback.
-
-### 6. Reading Queue and Weekly Review
-**Goal:** translate progress data into helpful next actions without gamifying every minute.
-- A manually managed “Up next” queue.
-- Optional daily target in minutes or pages, with a non-judgmental weekly summary.
-- Completion markers and the ability to archive a finished book.
-- Export/import progress JSON for backup between devices; no account backend required for the first version.
+## Implemented in 1.14.0 — JSON backup and restore
+**Goal:** allow reading state to be moved between browsers without cloud accounts.
+- Exports a versioned JSON backup of supported local settings, positions, progress, queue, bookmarks, PDF annotation state, Study Desk workspaces, language/vocabulary records, and related supported state.
+- Import validates the schema and input-size limit, shows a preview, then offers Merge or explicit Replace.
+- Merge combines supported collections by identifiers and preserves the higher recorded progress counters where appropriate. Replace is explicit; a recovery snapshot is used to roll back supported localStorage changes if applying a restore fails.
+- Cached HTML content, original PDF binaries, and the PDF.js engine cache are not included in the backup. Re-import/download documents on a new device. Imported document state can remain visible without the corresponding binary until the document is added.
+- Backup/restore remains local-first; no account service or cloud sync is added.
 
 ## Quality rules
 

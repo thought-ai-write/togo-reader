@@ -1,6 +1,6 @@
 # Folio Reader — Netlify edition
 
-Folio Reader 1.10.1 is a responsive, mobile-first reading app for Project Gutenberg HTML editions and PDF documents. It opens *Romance of the Three Kingdoms* (ebook 77416) by default and lets readers import other supported Gutenberg HTML editions by URL or read PDF files in a dedicated PDF workspace.
+Folio Reader 1.15.0 is a responsive, mobile-first, installable reading app for Project Gutenberg HTML editions and PDF documents. It opens *Romance of the Three Kingdoms* (ebook 77416) by default and lets readers import other supported Gutenberg HTML editions by URL or read PDF files in a dedicated PDF workspace.
 
 ## What's in this version
 
@@ -22,12 +22,18 @@ Folio Reader 1.10.1 is a responsive, mobile-first reading app for Project Gutenb
 - **Mobile PDF performance:** lazy-load the PDF engine on first PDF use, lazily render visible and nearby pages, cap canvas resolution and rendered-page memory, cancel obsolete rendering tasks, and create page placeholders in batches.
 - **PDF offline library:** PDFs under 55 MB are stored in IndexedDB where the browser's quota permits. The app caps one open PDF at 80 MB and manages the local PDF library with a 130 MB/12-document policy. The PDF.js engine and worker are cached by the service worker after first use.
 - PDF.js is loaded through a same-origin Netlify Function pinned to version 6.4.299. The function only exposes the two known library files; it is not an arbitrary URL proxy. PDF.js is distributed under the Apache-2.0 license.
+- **Installable PWA:** includes a web app manifest, home-screen icons, standalone display, service-worker app-shell caching, and an install card across desktop, tablet, and mobile. Where browsers expose the native install prompt, Folio launches it after a user click; browsers such as iOS Safari receive platform-specific Add to Home Screen instructions. A site cannot force the browser to install without a user action.
+- **Language Learning Mode:** sentence-by-sentence reading, optional line focus, selectable words, copy and dictionary lookup, document/page-referenced vocabulary saved locally, a vocabulary review list, and browser text-to-speech with speech rate/language controls. PDF text is extracted on demand; scanned pages require OCR first.
+- **Technical PDF Mode (1.14.0):** layout-aware reconstruction for technical documents, with heuristic column ordering, paragraph/heading structure, code and equation hints, confidence and reasons, source-page comparison on desktop, a mobile-friendly original-page fallback, and conservative fallback for tables/image-based/low-confidence pages. The original PDF remains available as the source of truth. This is not a full semantic table or math OCR engine; complex formulas, figures and tables should be verified against the original.
+- **Listen & Follow Along (1.14.0):** shares the existing Language Learning speech engine for Gutenberg and extracted PDF text. Playback supports play/pause, next/previous reading units, speed and voice preferences, active sentence/paragraph highlighting where supported, position persistence, and progress integration. Word-level highlighting uses speech boundary events if a browser supplies them and falls back to sentence-level highlighting otherwise.
+- **Reading Queue & Weekly Review (1.14.0):** manually ordered Up Next queue, per-document reading/completed/archived statuses, daily minute or distinct reading-location/page goals, weekly activity metrics, and completion restoration. It uses existing progress/session data rather than a separate time tracker.
+- **Portable JSON backup (1.14.0):** validates a versioned backup before import; previews its supported data groups; offers Merge or explicit Replace; merges supported progress, queue, preferences, positions, bookmarks, PDF annotations, workspaces and vocabulary; and rolls back supported localStorage keys if applying the import fails. Cached PDF/book binary files are not included and must be imported again on another device. Backups larger than 15 MB are rejected.
 - No frontend build step or third-party Python dependency is needed. The PDF feature retrieves its rendering engine on first use, so the first PDF open needs an internet connection. After the engine and a PDF have been cached, that PDF can be reopened offline in the same browser/device.
 
 
 ## Reading modes and future roadmap
 
-The implemented reading profiles and progress dashboard are documented alongside the next planned reading modes in [`docs/reading-modes-roadmap.md`](docs/reading-modes-roadmap.md).
+The implemented reading profiles, Technical PDF Mode, Listen & Follow Along, and Reading Queue/Weekly Review are documented in [`docs/reading-modes-roadmap.md`](docs/reading-modes-roadmap.md).
 
 ## Deploy on Netlify (recommended: connect a Git repository)
 
@@ -78,7 +84,7 @@ npm test
 npm run check
 ```
 
-The test command runs the local Python parser tests, Gutenberg function tests, PDF.js function tests, PDF-reader integration smoke tests, Reading Progress state/session/profile tests, and Skim & Discover integration tests, and Research & Study Desk integration smoke tests. The checks validate JavaScript syntax and Python compilation. An optional Chromium interaction test for the Study Desk is included at `tests/browser_study_desk_interaction.py`; run it with Python Playwright and Chromium installed. It exercises modal open/close, passage selection handoff, note persistence, color changes, PDF annotation recoloring, and export. These checks do not substitute for testing an actual deployed Netlify URL and opening a real PDF on a phone.
+The test suite runs Python parser tests and Node tests for the Gutenberg and PDF.js functions, PDF reading/reflow, progress, Skim & Discover, Study Desk, Language Learning/PWA, Technical PDF layout analysis, Listen & Follow Along, reading queue, and backup/restore. `npm run check` validates the JavaScript modules and Python compilation. `npm run test:browser` runs three Chromium interaction suites for the Study Desk, Language Learning/PWA, and the Phase 1.14 Technical PDF/listening/queue/backup workflows. Browser tests are useful integration checks, but still do not replace a final check against your deployed Netlify domain and a representative PDF on your target mobile device.
 
 ## Import constraints
 
@@ -91,3 +97,54 @@ Reading preferences, progress, recent books, and bookmarks are stored in browser
 ## Study Desk reliability fix (1.10.1)
 
 This release hardens the Research & Study Desk opening path so the panel can open even if the reader bridge fails to change modal state, preserves selected passage metadata during HTML/PDF transitions, and adds explicit Yellow/Green/Blue color selection for saved passages and notes. Existing PDF annotations retain their color and can be recolored while editing their note. The service-worker shell cache has been bumped to v15.
+
+
+## Install Folio as an app (PWA)
+
+Folio includes a web app manifest, 192px/512px icons, a service-worker app shell, and a responsive install card. On Chromium browsers, the Install app button calls the native install prompt when the browser makes it available. On iOS/iPadOS and browsers without a programmable install prompt, the same card shows the browser-specific Add to Home Screen / install steps. The browser controls whether native installation is supported; Folio does not force an installation. The prompt can be dismissed for seven days. For proper installation and offline app-shell support, deploy over HTTPS (Netlify provides HTTPS).
+
+## Language Learning Mode
+
+Open Language from the reader toolbar, top actions, mobile dock, or PDF header. Folio prepares sentence-level navigation for Gutenberg books and text-based PDFs, supports optional context/line focus, word copying, a configurable HTTPS dictionary URL template (`{word}` placeholder), local vocabulary review with original source/page references, and browser text-to-speech where supported. Large PDFs are processed page-by-page with progress/cancellation. Scanned pages without selectable text need the existing page-level OCR first. Vocabulary and language preferences stay in the current browser.
+
+## Technical PDF Mode, Listen & Follow Along, and Reading Queue (1.14.0)
+
+**Technical PDF Mode** adds a desktop comparison layout showing reconstructed text alongside the original PDF page. On narrower screens the layout becomes a single-column source-first view with an original-page switch. A local heuristic analyzes extracted text, likely column layout, fragments, tables, images, equation/code hints, and the amount of selectable text. Confidence labels explain uncertainty; low-confidence, empty, and table-like pages prefer the original page. Column ordering uses text geometry and can still be wrong on unusual academic layouts. Complex tables, formula structure, figure placement, and scanned pages are not guaranteed to reconstruct semantically; the original page remains available and is authoritative.
+
+**Listen & Follow Along** reuses the Language Learning speech engine and its device-available voices rather than loading a separate player engine. It supports browser speech synthesis for Gutenberg and extracted PDF text, active-unit highlighting, next/previous unit controls, persisted sentence/page position, and connection to the existing progress tracker. Word synchronization is used only when speech-boundary events are emitted; sentence-level highlighting is the fallback. Autoplay/resume may require a user gesture after a browser interruption, and background playback varies by browser/OS.
+
+**Reading Queue & Weekly Review** uses a local queue with reorder, remove, and per-book reading/completed/archived status. Daily goals can be minute-based through the existing progress tracker or page/location-based through unique document positions reached that day. The weekly view aggregates recorded time, book/section activity where available, goal progress and active books. Historical entries are not backfilled with page data that was never recorded.
+
+**Backup/restore** exports a versioned JSON package of supported reading state and local preferences. Import validates the schema, shows a preview, and allows Merge or explicit Replace. Merge preserves local progress values and combines supported collections such as annotations and bookmarks using identifiers. A recovery snapshot is used when applying changes fails. Cached book and PDF binary files are intentionally omitted; on a new device, import the JSON and then re-import/download the documents. Data remains local to the browser unless you export it yourself.
+
+## Netlify function directory
+
+Only deployable functions belong in `netlify/functions/`. Function tests are stored under `tests/` and import the corresponding handlers by relative path. This avoids Netlify treating test modules such as `book_test.mjs` as deployable serverless functions during server upload/deployment. Run them with `npm test`.
+
+
+## Install Folio as an app and Language Learning Mode (1.12.0)
+
+Folio is an installable Progressive Web App. Deploy the full repository over HTTPS (Netlify provides HTTPS), open it on a phone, tablet, or desktop, and use the Folio install card. Chrome/Edge browsers that offer `beforeinstallprompt` open the native install dialog after you tap Install. On iOS/iPadOS Safari, use Share → Add to Home Screen; on browsers without a native prompt, the card displays platform-specific steps. Installation requires the user's confirmation and cannot be forced by a website.
+
+Language Learning Mode is available from the Language buttons in the main reader, mobile dock, and PDF reader. Select a sentence or word to focus it, copy a word, open the configured dictionary, save the word with its sentence and source reference, or use browser speech playback. Saved vocabulary and dictionary preferences are local to the current browser.
+
+The function test files `tests/book_test.mjs` and `tests/pdfjs_test.mjs` are deliberately outside `netlify/functions/`: Netlify treats files in that folder as deployable functions. Only runtime handlers belong in `netlify/functions/`.
+
+
+## Immersive Reader 1.13.0
+
+The Language Learning modal uses a dedicated reader viewport and persistent listening footer on desktop and mobile, so playback controls no longer cover the reading controls. The source link sits beside sentence focus, while voice setup stays collapsed in Immersive mode and opens automatically for listening/practice. A smaller, low-contrast word affordance keeps tappable words discoverable without making every word look like a strong link.
+
+Language Learning now includes a Voice Studio that lists voices supplied by the browser/operating system, favourites, voice profiles, pitch and volume controls, selectable word/sentence/paragraph highlighting, repeat and pause controls, keyboard shortcuts, and a persistent listening position. Browser voices and word-boundary support vary by platform; when word timings are unavailable Folio reports the limitation and retains sentence-level highlighting. No additional external speech provider or API key is required.
+
+Reading experiences: Immersive, Listen & Follow, Study, and Pronunciation Practice. Vocabulary supports due dates and a lightweight spaced-repetition schedule, word pronunciation, and Markdown/CSV/JSON exports. Prepared sentence records are cached in IndexedDB when the cache remains within a conservative size budget; an in-memory fallback is used if storage is unavailable.
+
+To use Voice Studio, open Language, expand **Advanced voice and highlighting** for pitch, volume, highlight style/color, repeat count, sentence pause, auto-scroll and hidden-tab pause settings. The available voice list comes from `speechSynthesis.getVoices()` and may arrive asynchronously. Voices are not guaranteed to be present on every device or available offline.
+
+
+## Curated reading themes and ambient sound (1.15.0)
+
+- Five unified reading themes: Japanese Washi, Chinese Xuan, Scholar’s Library, Zen Minimal, and Moonlit Ink, including an optional true-black OLED canvas. The same theme palette carries across Gutenberg, PDF reflow, settings, and panels; the original PDF page artwork is preserved. Existing Paper/Sepia/Night/OLED preferences are migrated to the closest new theme. Typography size, line height, and width remain independent settings. CJK font stacks use installed device fonts and do not download font packs.
+- **Folio Ambient:** a compact optional background-audio panel with an original synthesized lo-fi loop, volume, loop toggle, and optional narration ducking. Audio does not start automatically and is fetched only when Play is pressed. The small built-in MP3 is cached by the service worker after first requested; it is not downloaded during PWA install.
+- Custom tracks accept direct HTTPS audio URLs. Ordinary music-page links (such as video/streaming service pages) are not direct audio sources; remote tracks depend on their host remaining reachable and returning media the browser can play. Saved custom track names and URLs stay in local settings; their audio is not copied into Folio storage.
+- The bundled lo-fi loop is an original synthesized composition created for this project, not a commercial music recording. The service worker supports byte-range playback of the bundled loop after caching, for offline reopening on the same device/browser.
