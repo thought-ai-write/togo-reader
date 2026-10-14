@@ -1,8 +1,10 @@
 # Folio Reader — Netlify edition
 
-Folio Reader 1.15.1 is a responsive, mobile-first, installable reading app for Project Gutenberg HTML editions and PDF documents. It opens *Romance of the Three Kingdoms* (ebook 77416) by default and lets readers import other supported Gutenberg HTML editions by URL or read PDF files in a dedicated PDF workspace.
+Folio Reader 1.16.0 is a responsive, mobile-first, installable reading app for Project Gutenberg HTML editions and PDF documents. It opens *Romance of the Three Kingdoms* (ebook 77416) by default and lets readers import other supported Gutenberg HTML editions by URL or read PDF files in a dedicated PDF workspace.
 
 ## What's in this version
+
+- **Compact mobile reader and typography controls (1.16.0):** collapses secondary actions into a single feature menu on tablet/mobile, reduces the bottom dock to four actions, adds one-tap reading presets, expands local-first book-style font stacks, and exposes letter spacing, word spacing, and paragraph indentation. The text column now respects configured width on tablet-sized screens.
 
 - Responsive reader with desktop chapter navigation and mobile controls. The mobile layout uses a non-sticky book-title strip, larger tap targets, a safe-area-aware bottom dock, two-column theme choices, mobile bottom-sheet dialogs, and single-column chapter navigation. Reading controls stay usable at narrow widths and input fields avoid iOS auto-zoom.
 - Paper, Sepia, Night, and OLED themes; adjustable font family, font size, line height, reading width, alignment, paragraph spacing, drop caps, and focus mode.

@@ -11,8 +11,28 @@
   const defaults = {
     theme: 'zen', trueBlack: false, font: 'serif', fontSize: 19, lineHeight: 1.85,
     textWidth: 680, textAlign: 'left', paragraphSpacing: '1.2',
-    focusMode: false, dropCap: true
+    letterSpacing: '0em', wordSpacing: '0em', paragraphIndent: true,
+    readingPreset: 'comfortable', focusMode: false, dropCap: true
   };
+  // Prefer installed local fonts and fall back to widely available system faces. No remote font
+  // request is required, so the reader remains fast and usable offline.
+  const fontStacks = {
+    serif: 'Georgia, "Times New Roman", serif',
+    bookerly: 'Bookerly, "Palatino Linotype", "Book Antiqua", Georgia, serif',
+    literata: 'Literata, "Iowan Old Style", "Palatino Linotype", Georgia, serif',
+    palatino: '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif',
+    charter: 'Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif',
+    sans: 'Arial, Helvetica, sans-serif',
+    atkinson: '"Atkinson Hyperlegible", "Trebuchet MS", Arial, sans-serif',
+    dyslexic: 'Verdana, Arial, sans-serif'
+  };
+  const readerPresets = {
+    kindle: { font: 'bookerly', fontSize: 19, lineHeight: 1.82, textWidth: 660, textAlign: 'left', paragraphSpacing: '1.2', letterSpacing: '0em', wordSpacing: '0.03em', paragraphIndent: true, dropCap: false },
+    comfortable: { font: 'serif', fontSize: 19, lineHeight: 1.85, textWidth: 680, textAlign: 'left', paragraphSpacing: '1.2', letterSpacing: '0em', wordSpacing: '0em', paragraphIndent: true, dropCap: true },
+    'large-print': { font: 'palatino', fontSize: 24, lineHeight: 1.78, textWidth: 720, textAlign: 'left', paragraphSpacing: '1.2', letterSpacing: '0em', wordSpacing: '0.03em', paragraphIndent: false, dropCap: false },
+    'easy-tracking': { font: 'atkinson', fontSize: 19, lineHeight: 1.9, textWidth: 700, textAlign: 'left', paragraphSpacing: '1.7', letterSpacing: '0.015em', wordSpacing: '0.06em', paragraphIndent: false, dropCap: false }
+  };
+  const typographyKeys = new Set(['font', 'fontSize', 'lineHeight', 'textWidth', 'textAlign', 'paragraphSpacing', 'letterSpacing', 'wordSpacing', 'paragraphIndent', 'dropCap']);
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const safeParse = (key, fallback) => {
@@ -41,7 +61,7 @@
     const themeAliases = { paper: 'zen', sepia: 'library', night: 'moonlit', black: 'moonlit' };
     normalized.theme = ['washi', 'xuan', 'library', 'zen', 'moonlit'].includes(legacyTheme) ? legacyTheme : (themeAliases[legacyTheme] || defaults.theme);
     normalized.trueBlack = typeof raw.trueBlack === 'boolean' ? raw.trueBlack : legacyTheme === 'black';
-    normalized.font = ['serif', 'sans', 'dyslexic'].includes(normalized.font) ? normalized.font : defaults.font;
+    normalized.font = Object.prototype.hasOwnProperty.call(fontStacks, normalized.font) ? normalized.font : defaults.font;
     normalized.fontSize = Math.round(clampNumber(normalized.fontSize, 15, 30, defaults.fontSize));
     normalized.lineHeight = clampNumber(normalized.lineHeight, 1.45, 2.25, defaults.lineHeight);
     // The previous build accepted unvalidated localStorage values. Clamp those legacy values
@@ -49,6 +69,12 @@
     normalized.textWidth = Math.round(clampNumber(normalized.textWidth, 520, 860, defaults.textWidth) / 20) * 20;
     normalized.textAlign = ['left', 'justify'].includes(normalized.textAlign) ? normalized.textAlign : defaults.textAlign;
     normalized.paragraphSpacing = ['0.8', '1.2', '1.7'].includes(String(normalized.paragraphSpacing)) ? String(normalized.paragraphSpacing) : defaults.paragraphSpacing;
+    normalized.letterSpacing = ['0em', '0.015em', '0.03em', '0.05em'].includes(String(normalized.letterSpacing)) ? String(normalized.letterSpacing) : defaults.letterSpacing;
+    normalized.wordSpacing = ['0em', '0.03em', '0.06em', '0.1em'].includes(String(normalized.wordSpacing)) ? String(normalized.wordSpacing) : defaults.wordSpacing;
+    normalized.paragraphIndent = raw.paragraphIndent !== false;
+    const knownPreset = ['kindle', 'comfortable', 'large-print', 'easy-tracking', 'custom'].includes(raw.readingPreset);
+    const hasLegacyTypography = ['font', 'fontSize', 'lineHeight', 'textWidth', 'textAlign', 'paragraphSpacing'].some(key => Object.prototype.hasOwnProperty.call(raw, key));
+    normalized.readingPreset = knownPreset ? raw.readingPreset : (hasLegacyTypography ? 'custom' : defaults.readingPreset);
     normalized.focusMode = Boolean(normalized.focusMode);
     normalized.dropCap = normalized.dropCap !== false;
     return normalized;
@@ -277,8 +303,7 @@
     const themeMeta = document.querySelector('meta[name="theme-color"]'); if (themeMeta) themeMeta.content = themeColor;
     const trueBlackWrap = $('#themeTrueBlackWrap'); if (trueBlackWrap) trueBlackWrap.hidden = settings.theme !== 'moonlit';
     const trueBlackInput = $('#themeTrueBlack'); if (trueBlackInput) trueBlackInput.checked = Boolean(settings.trueBlack);
-    document.body.classList.toggle('font-sans', settings.font === 'sans');
-    document.body.classList.toggle('font-dyslexic', settings.font === 'dyslexic');
+    document.body.classList.remove('font-sans', 'font-dyslexic');
     document.body.classList.toggle('focus-mode', Boolean(settings.focusMode));
     const reader = $('#readingContent');
     reader.style.setProperty('--reader-size', `${settings.fontSize}px`);
@@ -286,6 +311,10 @@
     reader.style.setProperty('--reader-width', `${settings.textWidth}px`);
     reader.style.setProperty('--reader-align', settings.textAlign);
     reader.style.setProperty('--reader-spacing', settings.paragraphSpacing);
+    reader.style.setProperty('--reader-font-family', fontStacks[settings.font] || fontStacks.serif);
+    reader.style.setProperty('--reader-letter-spacing', settings.letterSpacing);
+    reader.style.setProperty('--reader-word-spacing', settings.wordSpacing);
+    reader.style.setProperty('--reader-indent', settings.paragraphIndent ? '1.3em' : '0');
     reader.classList.toggle('drop-cap-enabled', Boolean(settings.dropCap));
 
     $$('#themeOptions [data-theme-choice]').forEach(button => {
@@ -306,18 +335,51 @@
     $('#textWidthOutput').textContent = `${settings.textWidth} px`;
     $('#textAlign').value = settings.textAlign;
     $('#paragraphSpacing').value = settings.paragraphSpacing;
+    $('#letterSpacing').value = settings.letterSpacing;
+    $('#wordSpacing').value = settings.wordSpacing;
+    $('#paragraphIndent').checked = Boolean(settings.paragraphIndent);
     $('#focusMode').checked = Boolean(settings.focusMode);
     $('#dropCap').checked = Boolean(settings.dropCap);
+    $$('#readingPresets [data-reader-preset]').forEach(button => {
+      const selected = button.dataset.readerPreset === settings.readingPreset;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
   }
 
   function updateSetting(key, value) {
-    settings = normalizeSettings({ ...settings, [key]: value });
+    const next = { ...settings, [key]: value };
+    if (typographyKeys.has(key)) next.readingPreset = 'custom';
+    settings = normalizeSettings(next);
     save(STORAGE.settings, settings);
     applySettings();
     if (key === 'theme' || key === 'trueBlack') window.dispatchEvent(new CustomEvent('folio:theme-change', { detail: { theme: settings.theme, trueBlack: settings.trueBlack } }));
   }
 
+  function applyReaderPreset(name) {
+    const preset = readerPresets[name];
+    if (!preset) return;
+    settings = normalizeSettings({ ...settings, ...preset, readingPreset: name });
+    save(STORAGE.settings, settings);
+    applySettings();
+  }
+
+  function setFeatureMenuOpen(open) {
+    const menu = $('#topFeatureMenu');
+    if (!menu) return;
+    menu.classList.toggle('is-open', Boolean(open));
+    menu.setAttribute('aria-hidden', String(!open && window.matchMedia('(max-width: 900px)').matches));
+    const toggle = $('#mobileFeatureToggle');
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(Boolean(open)));
+      toggle.setAttribute('aria-label', open ? 'Close reader features' : 'Open reader features');
+    }
+    const dockMore = $('#dockMore');
+    if (dockMore) dockMore.setAttribute('aria-expanded', String(Boolean(open)));
+  }
+
   function openModal(name) {
+    setFeatureMenuOpen(false);
     closeModal(false);
     const modal = modalMap[name];
     if (!modal) return;
@@ -1067,6 +1129,17 @@
     $('#dockTop').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
     $('#settingsOpen').addEventListener('click', () => openModal('settings'));
     $('#settingsOpenInline').addEventListener('click', () => openModal('settings'));
+    $('#mobileFeatureToggle').addEventListener('click', () => setFeatureMenuOpen(!$('#topFeatureMenu').classList.contains('is-open')));
+    $('#dockMore').addEventListener('click', () => setFeatureMenuOpen(!$('#topFeatureMenu').classList.contains('is-open')));
+    $('#dockTopMenu').addEventListener('click', () => { window.scrollTo({ top: 0, behavior: 'smooth' }); setFeatureMenuOpen(false); });
+    $('#topFeatureMenu').addEventListener('click', event => {
+      if (event.target.closest('button')) setFeatureMenuOpen(false);
+    });
+    window.addEventListener('resize', () => { if (!window.matchMedia('(max-width: 900px)').matches) setFeatureMenuOpen(false); });
+    document.addEventListener('click', event => {
+      if (!event.target.closest('.top-actions') && !event.target.closest('#dockMore')) setFeatureMenuOpen(false);
+    });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') setFeatureMenuOpen(false); });
     $('#searchOpen').addEventListener('click', () => openModal('search'));
     $('#libraryOpen').addEventListener('click', () => openModal('library'));
     $('#progressOpen').addEventListener('click', () => openModal('progress'));
@@ -1090,11 +1163,18 @@
     $('#textWidth').addEventListener('input', event => updateSetting('textWidth', Number(event.target.value)));
     $('#textAlign').addEventListener('change', event => updateSetting('textAlign', event.target.value));
     $('#paragraphSpacing').addEventListener('change', event => updateSetting('paragraphSpacing', event.target.value));
+    $('#letterSpacing').addEventListener('change', event => updateSetting('letterSpacing', event.target.value));
+    $('#wordSpacing').addEventListener('change', event => updateSetting('wordSpacing', event.target.value));
+    $('#paragraphIndent').addEventListener('change', event => updateSetting('paragraphIndent', event.target.checked));
+    $('#readingPresets').addEventListener('click', event => {
+      const button = event.target.closest('[data-reader-preset]');
+      if (button) applyReaderPreset(button.dataset.readerPreset);
+    });
     $('#focusMode').addEventListener('change', event => updateSetting('focusMode', event.target.checked));
     $('#dropCap').addEventListener('change', event => updateSetting('dropCap', event.target.checked));
     $('#themeTrueBlack').addEventListener('change', event => updateSetting('trueBlack', event.target.checked));
     $('#resetSettings').addEventListener('click', () => {
-      settings = { ...defaults };
+      settings = normalizeSettings({ ...defaults });
       save(STORAGE.settings, settings);
       applySettings();
       toast('Reading settings reset.');
@@ -1216,8 +1296,9 @@
   function startup() {
     save(STORAGE.settings, settings);
     applySettings();
-    window.dispatchEvent(new CustomEvent('folio:theme-change', { detail: { theme: settings.theme, trueBlack: settings.trueBlack } }));
+    setFeatureMenuOpen(false);
     bindEvents();
+    window.dispatchEvent(new CustomEvent('folio:theme-change', { detail: { theme: settings.theme, trueBlack: settings.trueBlack } }));
     createSidebarRestoreButton();
     renderToc($('#tocNav'));
     registerServiceWorker();

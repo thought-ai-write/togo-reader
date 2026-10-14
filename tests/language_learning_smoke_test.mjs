@@ -51,7 +51,7 @@ test('PWA includes valid prompt shell, device instructions, install events, and 
   assert.match(pwa, /appinstalled/);
   assert.match(pwa, /Add to Home Screen/);
   assert.match(pwa, /Install this site as an app/);
-  assert.match(sw, /folio-shell-v23/);
+  assert.match(sw, /folio-shell-v24/);
   assert.match(sw, /'\/language-learning\.js'/);
   assert.match(sw, /'\/pwa\.js'/);
   assert.match(sw, /'\/icons\/folio-512-maskable\.png'/);

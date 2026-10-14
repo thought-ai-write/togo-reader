@@ -73,8 +73,8 @@ test('Merge import preserves local progress while adding supported state and dis
 });
 
 test('Release metadata includes new offline assets and local server routes',()=>{
-  assert.equal(JSON.parse(pkg).version,'1.15.1');
-  assert.match(sw,/folio-shell-v23/);
+  assert.equal(JSON.parse(pkg).version,'1.16.0');
+  assert.match(sw,/folio-shell-v24/);
   for(const asset of ["'/technical-pdf.js'","'/listen-follow.js'","'/reading-queue.js'","'/backup-restore.js'"]) assert.ok(sw.includes(asset),`missing ${asset}`);
   for(const asset of ['/technical-pdf.js','/listen-follow.js','/reading-queue.js','/backup-restore.js']) assert.ok(server.includes(`"${asset}"`),`local route missing ${asset}`);
   assert.match(html,/id="progressBackupExport"/);

@@ -128,10 +128,32 @@ def main():
             page.locator("#ambientClose").click()
             assert page.locator("#ambientPanel").is_hidden()
 
-            # Mobile dock opens a bottom sheet without horizontal overflow.
+            # Compact mobile dock and responsive display settings keep the reading viewport uncluttered.
             page.set_viewport_size({"width": 390, "height": 844})
-            page.locator("#ambientDockOpen").click()
-            assert page.locator("#ambientPanel").is_visible(), "Ambient panel did not open from mobile dock"
+            assert page.locator(".mobile-dock button:not([hidden])").count() == 4, "Mobile dock should expose four core actions"
+            page.locator("#dockType").click()
+            assert page.locator("#settingsModal").is_visible(), "Display settings did not open from the mobile dock"
+            page.locator('[data-reader-preset="kindle"]').click()
+            page.locator("#wordSpacing").select_option("0.06em")
+            page.locator("#letterSpacing").select_option("0.03em")
+            page.locator('[data-font="palatino"]').click()
+            display_state = page.evaluate("""() => ({
+              settings: JSON.parse(localStorage.getItem('folio-settings-v1')),
+              face: document.querySelector('#readingContent').style.getPropertyValue('--reader-font-family'),
+              word: document.querySelector('#readingContent').style.getPropertyValue('--reader-word-spacing'),
+              letter: document.querySelector('#readingContent').style.getPropertyValue('--reader-letter-spacing')
+            })""")
+            assert display_state["settings"]["font"] == "palatino", display_state
+            assert display_state["word"] == "0.06em" and display_state["letter"] == "0.03em", display_state
+            assert "Palatino" in display_state["face"], display_state
+            page.locator("#settingsModal [data-close-modal]").click()
+            assert page.locator("#settingsModal").is_hidden()
+            # More reveals secondary feature actions without taking up permanent dock space.
+            page.locator("#dockMore").click()
+            assert page.locator("#topFeatureMenu").is_visible(), "Mobile feature menu did not open"
+            page.locator("#ambientOpen").click()
+            assert page.locator("#ambientPanel").is_visible(), "Ambient panel did not open from the compact mobile feature menu"
+            assert page.locator("#topFeatureMenu").is_hidden(), "Feature menu should close after an action is chosen"
             panel = page.locator("#ambientPanel").bounding_box()
             assert panel and panel["width"] >= 380, f"Mobile ambient panel should use screen width: {panel}"
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Theme/audio controls cause horizontal overflow on mobile"

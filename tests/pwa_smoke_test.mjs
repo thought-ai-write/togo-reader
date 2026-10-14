@@ -29,7 +29,7 @@ test('install prompt is user-gesture driven and offers platform fallbacks', () =
 });
 
 test('new app shell assets are precached without precaching the heavy PDF engine', () => {
-  assert.match(sw, /folio-shell-v23/);
+  assert.match(sw, /folio-shell-v24/);
   for (const asset of ['/language-learning.js','/pwa.js','/icons/folio-192.png','/site.webmanifest']) assert.ok(sw.includes(asset));
   const installBlock = sw.split("self.addEventListener('install'")[1]?.split("self.addEventListener('activate'")[0] || '';
   assert.doesNotMatch(installBlock, /pdf\.worker\.mjs/);

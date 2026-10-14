@@ -59,7 +59,9 @@ def main():
           };
         }""")
         page.add_script_tag(content=LANG_JS)
-        page.locator('#languageModeDock').click()
+        page.locator('#mobileFeatureToggle').click()
+        assert page.locator('#topFeatureMenu').is_visible(), "Compact feature menu did not open on mobile"
+        page.locator('#languageModeOpen').click()
         page.wait_for_timeout(120)
         assert page.locator('#languageLearningModal').is_visible(), "Language Learning modal did not open"
         assert page.locator('#languagePlayer').is_visible(), "Persistent listening dock did not render"

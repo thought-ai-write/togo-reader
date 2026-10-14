@@ -59,9 +59,9 @@ test('Prepared sentence records persist in IndexedDB with a size budget and safe
   assert.match(language, /removePersistedSentences/);
 });
 
-test('Release assets and checks are updated for 1.15.1', () => {
-  assert.equal(JSON.parse(pkg).version, '1.15.1');
-  assert.match(sw, /folio-shell-v23/);
+test('Release assets and checks are updated for 1.16.0', () => {
+  assert.equal(JSON.parse(pkg).version, '1.16.0');
+  assert.match(sw, /folio-shell-v24/);
   assert.match(sw, /'\/language-learning\.js'/);
   assert.match(server, /"\/language-learning\.js"/);
   assert.match(css, /language-learning-modal>#languageReaderPane\{flex:1 1 auto;min-height:0\}/);

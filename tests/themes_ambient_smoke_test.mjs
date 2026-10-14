@@ -69,8 +69,8 @@ test('Bundled ambient loop is a small valid MP3 and is cached only after use', a
   assert.match(server, /Content-Range/);
 });
 
-test('Release metadata is 1.15.1 and updates the app-shell cache', () => {
-  assert.equal(JSON.parse(pkg).version, '1.15.1');
-  assert.match(sw, /folio-shell-v23/);
+test('Release metadata is 1.16.0 and updates the app-shell cache', () => {
+  assert.equal(JSON.parse(pkg).version, '1.16.0');
+  assert.match(sw, /folio-shell-v24/);
   assert.equal(JSON.parse(manifest).theme_color, '#f0f3ee');
 });

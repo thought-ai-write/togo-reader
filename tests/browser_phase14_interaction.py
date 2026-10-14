@@ -77,7 +77,9 @@ def main():
         assert mobile_columns.count("minmax(") == 1, f"Expected stacked technical view on mobile, got {mobile_columns}"
 
         print("browser-phase14: technical view passed", flush=True)
-        # 2) Open Listen & Follow Along and verify controls delegate to existing speech engine.
+        # 2) Expose the mobile feature tray in this isolated module fixture (app.js is not loaded here),
+        # then verify Listen & Follow Along delegates to the existing speech engine.
+        page.locator("#topFeatureMenu").evaluate("el => { el.classList.add('is-open'); el.setAttribute('aria-hidden', 'false'); }")
         page.locator("#listenFollowOpen").click()
         assert page.evaluate("window.__speechCalls[0][0]") == "open"
         page.evaluate("window.dispatchEvent(new CustomEvent('folio:listen-play'))")
