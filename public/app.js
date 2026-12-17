@@ -512,6 +512,12 @@
 
   function renderBlockMarkup(block, index, isFirstParagraph = false) {
     const id = safeId(block.id || `block-${index}`);
+    const page=Number.isInteger(block.sourcePage)&&block.sourcePage>0&&block.sourcePage<=10000?block.sourcePage:null;
+    const source=page&&book?.format==='docling'?(/^[a-f0-9]{64}$/.test(book.sourcePdfSha||'')?`<button type="button" class="converted-source-link" data-converted-source-page="${page}">Original PDF · p. ${page}</button>`:`<small class="converted-source-label">Source PDF · p. ${page}</small>`):'';
+    if(['conversion-note','source-note','footnote','formula'].includes(block.type)){
+      const tag=block.type==='formula'?'pre':'aside';
+      return `<${tag} class="converted-${block.type}" id="${id}" data-block-id="${id}">${escapeHtml(block.text||'')}${source}</${tag}>`;
+    }
     if (block.type === 'chapter') {
       const label = block.label || 'Chapter';
       const title = block.title || '';
@@ -523,12 +529,12 @@
     }
     if (block.type === 'paragraph') return `<p class="paragraph${isFirstParagraph ? ' first-paragraph' : ''}" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`;
     if (block.type === 'blockquote') return `<blockquote id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</blockquote>`;
-    if (block.type === 'table' || block.type === 'list') return `<div class="imported-${block.type}" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</div>`;
+    if (block.type === 'table' || block.type === 'list') return `<div class="imported-${block.type}" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}${source}</div>`;
     if (block.type === 'separator') return `<hr id="${id}" data-block-id="${id}">`;
     if (block.type === 'pre') return `<pre id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</pre>`;
     if (block.type === 'list-item') return `<div class="list-item" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</div>`;
     if (block.type === 'caption') return `<p class="image-caption" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`;
-    if (block.type === 'image') return `<figure id="${id}" data-block-id="${id}"><img loading="lazy" decoding="async" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Book illustration')}"><figcaption class="image-caption">${escapeHtml(block.alt || '')}</figcaption></figure>`;
+    if (block.type === 'image') return `<figure id="${id}" data-block-id="${id}"><img loading="lazy" decoding="async" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Book illustration')}"><figcaption class="image-caption">${escapeHtml(block.alt || '')}</figcaption>${source}</figure>`;
     return '';
   }
 
@@ -1294,6 +1300,7 @@
     }
   };
 
+  document.addEventListener('click',async event=>{const link=event.target.closest?.('[data-converted-source-page]');if(!link||book?.format!=='docling'||!/^[a-f0-9]{64}$/.test(book.sourcePdfSha||''))return;const page=Number(link.dataset.convertedSourcePage);if(!Number.isInteger(page)||page<1||page>10000)return;try{const opened=await window.FolioPDFLibrary?.openSource('pdf-'+book.sourcePdfSha,page);if(!opened)toast('Import the matching original PDF into your library first.',false);}catch{toast('Could not open the matching source PDF.',false);}});
   window.FolioHtmlLibrary={
     list:()=>getLibrary().map(item=>({...item,progress:getPositions()[item.url]?.progress||0})),
     open:(url,options={})=>loadBook(url,{keepPosition:true,...options}),
