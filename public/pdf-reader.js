@@ -32,7 +32,7 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, char => ({
 const safeFileName = (value) => String(value || 'document.pdf').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 180) || 'document.pdf';
 
 const FONT_CHOICES = [
-  { value: 'literary', label: 'Literary', sample: 'Aa', stack: 'Baskerville, \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif' },
+  { value: 'literary', label: 'Literata (book serif)', sample: 'Aa', stack: '"Literata Variable", Georgia, Cambria, serif' },
   { value: 'georgia', label: 'Georgia', sample: 'Aa', stack: 'Georgia, \"Times New Roman\", serif' },
   { value: 'palatino', label: 'Palatino', sample: 'Aa', stack: '\"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif' },
   { value: 'baskerville', label: 'Baskerville', sample: 'Aa', stack: 'Baskerville, \"Baskerville Old Face\", Georgia, serif' },
@@ -184,7 +184,7 @@ function updatePdfTheme() {
   shell.dataset.readingMargins = pdfSettings.readingMargins;
   updateReadingControls();
   const themeFont = ({ washi: '"Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",Georgia,serif', xuan: '"Songti SC",STSong,SimSun,"Noto Serif CJK SC",Georgia,serif', library: '"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif', zen: 'Georgia,"Times New Roman",serif', moonlit: 'Georgia,"Times New Roman",serif' })[pdfSettings.theme];
-  shell.style.setProperty('--pdf-font-family', pdfSettings.font === 'literary' ? 'Georgia, Cambria, serif' : (FONT_BY_VALUE[pdfSettings.font]?.stack || themeFont));
+  shell.style.setProperty('--pdf-font-family', pdfSettings.font === 'literary' ? '"Literata Variable", Georgia, Cambria, serif' : (FONT_BY_VALUE[pdfSettings.font]?.stack || themeFont));
   shell.classList.toggle('pdf-font-accessible', pdfSettings.font === 'dyslexic');
 }
 function applyPdfSettings() {
