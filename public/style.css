@@ -1245,3 +1245,6 @@ body.universal-html-mode.html-book-mode #readingContent.reading-column{width:var
 body.universal-html-mode.html-book-mode #htmlBookViewport{height:0;width:100%;min-width:0;flex:1 1 0}
 body.universal-html-mode.html-book-mode #readingContent.reading-column > *{max-width:100%}
 body.universal-html-mode.html-book-mode #htmlBookViewport[aria-busy="true"]{cursor:progress}
+
+/* Page counter changes must not resize the reading viewport. */
+body.universal-html-mode.html-book-mode .unified-html-toolbar{flex:0 0 auto;flex-wrap:nowrap}
