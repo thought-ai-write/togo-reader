@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildProsePage, joinWrappedLine, canJoinSourceBlocks} from '../public/document-engine.mjs';
+import {buildProsePage, joinWrappedLine, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions} from '../public/document-engine.mjs';
 const item=(str,x,y,width=100,size=10)=>({str,width,transform:[size,0,0,size,x,y],dir:'ltr'});
 const page=(...items)=>buildProsePage({items});
 test('explicit whitespace is not lost at PDF text item boundaries',()=>assert.equal(page(item('The ',50,700,20),item('book',70,700,20)).blocks[0].text,'The book'));
@@ -20,3 +20,30 @@ test('source pages with empty headers still join correctly',()=>assert.ok(canJoi
 test('RTL pages defer to original layout rather than applying LTR rules',()=>assert.equal(page({...item('مرحبا',50,700),dir:'rtl'}).status,'legacy'));
 
 test('skipped PDF items do not renumber source anchors',()=>assert.deepEqual(page({type:'beginMarkedContent'},item('Hello ',50,700,30),{type:'endMarkedContent'},item('world',80,700,30)).blocks[0].source.itemIndices,[1,3]));
+
+test('explicit figure captions form separate blocks',()=>{
+  const result=page(item('Body paragraph.',50,700,150),item('Figure 1: A map of trade',50,400,180,9),item('Next paragraph.',50,350,150));
+  assert.equal(result.blocks[1].kind,'caption');
+});
+const rect=(top,bottom,left=50,right=400,fontSize=10)=>({top,bottom,left,right,fontSize});
+test('figure and adjacent caption are planned between prose blocks',()=>{
+  const result=planIllustratedPage(['Introduction.','Figure 1: Trade routes','Next paragraph.'],['paragraph','caption','paragraph'],[rect(720,700),rect(478,478,100,320),rect(425,410)],[{x:90,y:110,w:350,h:180}],792);
+  assert.equal(result.sourceRequired,false);
+  assert.equal(result.figures[0].captionIndex,1);
+  assert.equal(result.figures[0].beforeIndex,1);
+});
+test('overlapping text and artwork require original page',()=>{
+  const result=planIllustratedPage(['Labels inside a map'],['paragraph'],[rect(600,550,100,400)],[{x:90,y:170,w:350,h:150}],792);
+  assert.ok(result.sourceRequired);
+});
+test('distant captions are not falsely attached',()=>{
+  const result=planIllustratedPage(['Figure 1: elsewhere'],['caption'],[rect(200,200)],[{x:90,y:110,w:350,h:180}],792);
+  assert.equal(result.figures[0].captionIndex,null);
+});
+test('vector paths group into a meaningful region',()=>{
+  const result=clusterVectorRegions(Array.from({length:6},(_,i)=>({x:80+i*25,y:150,w:30,h:90})),612,792);
+  assert.equal(result.regions.length,1);
+  assert.equal(result.regions[0].kind,'vector');
+});
+test('page backgrounds do not become figures',()=>assert.equal(clusterVectorRegions([{x:0,y:0,w:612,h:792}],612,792).regions.length,0));
+test('unbounded vector complexity is marked uncertain',()=>assert.ok(clusterVectorRegions(Array.from({length:601},()=>({x:20,y:20,w:10,h:10})),612,792).uncertain));

@@ -37,13 +37,13 @@ function buildProsePage(content,width=612,height=792){
   const blocks=[];
   let block=null, prev=null;
   for(const line of joined){
-    const kind=isHeading(line)?'heading':/^(?:[•▪◦]|\d{1,3}[.)])\s/u.test(line.text)?'list':'paragraph';
+    const kind=/^(?:fig(?:ure)?\.?|map|chart|diagram|illustration|plate|table)\s+(?:[A-Z]?\d+(?:[.\-]\d+)*|[IVXLCDM]+)(?:\s*[:.\-–—]|\s|$)/iu.test(line.text)?'caption':isHeading(line)?'heading':/^(?:[•▪◦]|\d{1,3}[.)])\s/u.test(line.text)?'list':'paragraph';
     const gap=prev?prev.y-line.y:0;
     const indent=line.x>baseline+Math.max(8,bodySize*.8)&&prev&&prev.x<=baseline+bodySize*.5;
     const shortEnd=prev&&prev.right<typicalRight-bodySize*2.8&&/[.!?…][”’"')\]]*$/u.test(prev.text);
-    const newBlock=!block||kind!=='paragraph'||block.kind==='heading'||(gap>leading*1.65)||indent||shortEnd;
-    if(newBlock){block={kind,text:line.text,source:{top:line.y,bottom:line.y,itemIndices:line.indices.slice()}};blocks.push(block)}
-    else{block.text=joinWrappedLine(block.text,line.text);block.source.bottom=line.y;block.source.itemIndices.push(...line.indices)}
+    const newBlock=!block||kind!=='paragraph'||block.kind==='heading'||(block.kind==='caption' && (line.size>prev.size*1.13 || shortEnd))||(gap>leading*1.65)||indent||shortEnd;
+    if(newBlock){block={kind,text:line.text,source:{top:line.y,bottom:line.y,left:line.x,right:line.right,fontSize:line.size,itemIndices:line.indices.slice()}};blocks.push(block)}
+    else{block.text=joinWrappedLine(block.text,line.text);block.source.bottom=line.y;block.source.left=Math.min(block.source.left,line.x);block.source.right=Math.max(block.source.right,line.right);block.source.fontSize=Math.max(block.source.fontSize,line.size);block.source.itemIndices.push(...line.indices)}
     prev=line;
   }
   return {status:'prose',blocks,metrics:{sourceItems:fragments.length,lines:joined.length,blocks:blocks.length},pageHeight:height};
@@ -54,8 +54,59 @@ function canJoinSourceBlocks(previous,next){
   if(previous.layout!=='prose'||next.layout!=='prose')return false;
   const a=(previous.paragraphs||[]).map((text,i)=>({text,kind:previous.paragraphKinds?.[i]})).filter(x=>x.text.trim()).at(-1);
   const b=(next.paragraphs||[]).map((text,i)=>({text,kind:next.paragraphKinds?.[i]})).find(x=>x.text.trim());
-  if(!a||!b||a.kind==='heading'||b.kind==='heading'||a.kind==='list'||b.kind==='list')return false;
+  if(!a||!b||a.kind==='heading'||b.kind==='heading'||a.kind==='list'||b.kind==='list'||a.kind==='caption'||b.kind==='caption')return false;
   return a.text.length>=12&&b.text.length>=5&&!/[.!?…:;][”’"')\]]*$/u.test(a.text)&&!/[-\u2010\u2011]$/u.test(a.text)&&/^\p{Ll}/u.test(b.text);
 }
 
-export { buildProsePage, joinWrappedLine, canJoinSourceBlocks };
+function planIllustratedPage(paragraphs, kinds, bounds, regions, pageHeight) {
+  const entries=(regions||[]).filter(r=>[r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.w>0&&r.h>0).map(r=>({...r,captionIndex:null,beforeIndex:paragraphs.length})).sort((a,b)=>a.y-b.y||a.x-b.x);
+  if(!entries.length)return {figures:[],sourceRequired:false};
+  const rows=paragraphs.map((text,index)=>{
+    const b=bounds?.[index];
+    if(!b||![b.top,b.bottom,b.left,b.right,b.fontSize].every(Number.isFinite))return null;
+    return {index,text,kind:kinds?.[index],x:b.left,y:pageHeight-b.top-b.fontSize*.8,w:b.right-b.left,h:b.top-b.bottom+b.fontSize};
+  }).filter(Boolean);
+  if(rows.length!==paragraphs.length)return {figures:entries,sourceRequired:false,reason:'missing geometry'};
+  const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+  const xOverlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x));
+  const used=new Set();
+  for(const fig of entries){
+    // A crop intersecting substantial text can duplicate content or omit artwork.
+    // Preserve the whole source instead of inventing reading order.
+    if(rows.some(r=>r.text.trim()&&overlap(fig,r)>Math.max(12,r.w*r.h*.12)))return {figures:[],sourceRequired:true,reason:'illustration overlaps text'};
+    const candidates=rows.filter(r=>r.kind==='caption'&&!used.has(r.index)&&xOverlap(fig,r)>=Math.min(r.w,fig.w)*.35)
+      .map(r=>({r,gap:Math.max(r.y-(fig.y+fig.h),fig.y-(r.y+r.h),0)}))
+      .filter(x=>x.gap<=Math.min(48,pageHeight*.07)).sort((a,b)=>a.gap-b.gap);
+    // Require unique nearby caption. Ambiguous captions remain in the original text.
+    if(candidates.length && (candidates.length===1||candidates[1].gap-candidates[0].gap>8)){
+      const chosen=candidates[0].r;
+      const between=rows.some(r=>r.index!==chosen.index&&r.kind!=='caption'&&r.y>=Math.min(chosen.y+chosen.h,fig.y+fig.h)&&r.y+r.h<=Math.max(chosen.y,fig.y));
+      if(!between){fig.captionIndex=chosen.index;used.add(chosen.index);}
+    }
+    const following=rows.find(r=>r.y>=fig.y+fig.h-3);
+    fig.beforeIndex=following?.index??paragraphs.length;
+    if(fig.captionIndex!==null)fig.beforeIndex=Math.min(fig.beforeIndex,fig.captionIndex);
+  }
+  return {figures:entries,sourceRequired:false};
+}
+
+function clusterVectorRegions(paths,width,height){
+  const area=width*height;
+  const valid=paths.filter(r=>[r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.w>=0&&r.h>=0&&r.w*r.h<area*.85);
+  if(valid.length>600)return {regions:[],uncertain:true};
+  const clusters=[];
+  for(const path of valid){
+    let c={x:path.x,y:path.y,w:Math.max(path.w,1),h:Math.max(path.h,1),count:1};
+    for(let i=clusters.length-1;i>=0;i--){
+      const b=clusters[i];
+      if(c.x>b.x+b.w+12||b.x>c.x+c.w+12||c.y>b.y+b.h+12||b.y>c.y+c.h+12)continue;
+      const x=Math.min(c.x,b.x),y=Math.min(c.y,b.y);
+      c={x,y,w:Math.max(c.x+c.w,b.x+b.w)-x,h:Math.max(c.y+c.h,b.y+b.h)-y,count:c.count+b.count};
+      clusters.splice(i,1);
+    }
+    clusters.push(c);
+  }
+  return {regions:clusters.filter(r=>r.count>=5&&r.w>=55&&r.h>=35&&r.w*r.h>=area*.012).map(r=>({x:Math.max(0,r.x-4),y:Math.max(0,r.y-4),w:Math.min(width,r.x+r.w+4)-Math.max(0,r.x-4),h:Math.min(height,r.y+r.h+4)-Math.max(0,r.y-4),kind:'vector'})),uncertain:false};
+}
+
+export { buildProsePage, joinWrappedLine, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions };
