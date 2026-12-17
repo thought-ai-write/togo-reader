@@ -38,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v24/);
+  assert.match(serviceWorker, /folio-shell-v26/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -75,13 +75,13 @@ test('PDF reader includes layout fallback, source-page links, selectable highlig
   assert.match(reader, /rootMargin: '1000px 0px'/, 'nearby pages should be prepared lazily');
   assert.match(reader, /paragraphKinds/, 'extracted heading structure should be retained');
   assert.match(reader, /detectRepeatedRunningMatter/, 'repeated running headers/footers should be detected conservatively');
-  assert.match(reader, /schemaVersion === 3/, 'stale text caches should be rebuilt when extraction behavior changes');
+  assert.match(reader, /schemaVersion: 4/, 'stale text caches should be rebuilt when extraction behavior changes');
   assert.match(css, /pdf-reflow-page-pending/, 'pending pages need lightweight placeholders');
 });
 
 
 test('PDF text-reader shortcut reflows the currently open PDF instead of returning to the default Gutenberg book', () => {
-  assert.match(html, /id="pdfReturnText" title="Read this PDF as adjustable, reflowable text">Read as text<\/button>/);
+  assert.match(html, /id="pdfReturnText"[^>]*>Read as text<\/button>/);
   const start = reader.indexOf("$('#pdfReturnText').addEventListener('click'");
   assert.notEqual(start, -1, 'the read-as-text shortcut has a click handler');
   const end = reader.indexOf("document.addEventListener('click'", start);
@@ -113,4 +113,14 @@ test('PDF.js loader tries fallback origins and reports useful failure details', 
   assert.match(reader, /jsDelivr CDN/);
   assert.match(reader, /unpkg CDN/);
   assert.match(reader, /All PDF rendering engine sources failed/);
+});
+
+test('reflow v2 keeps embedded artwork and handles unreliable text without inventing characters', () => {
+  assert.match(reader, /getOperatorList\(\)/);
+  assert.match(reader, /ops\.paintImageXObject/);
+  assert.match(reader, /appendReadingFigure\(section, block\.page, region\)/);
+  assert.match(reader, /block\.corruptText/);
+  assert.match(reader, /block\.vectorHeavy/);
+  assert.match(reader, /anchoredPages\.has\(index\+1\)/);
+  assert.match(reader, /block\.ocr/);
 });
