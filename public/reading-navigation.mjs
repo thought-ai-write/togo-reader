@@ -1,7 +1,8 @@
+import {normalizeBookPosition} from './book-pagination.mjs';
 function normalizeAnchor(value,maxPage=10000){
   if(!value||!Number.isInteger(value.page)||value.page<1||value.page>maxPage)return null;
   const number=(n,min,max,fallback)=>Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;
-  return {page:value.page,kind:value.kind==='text'?'text':'source',paragraph:Number.isInteger(value.paragraph)&&value.paragraph>=0?Math.min(value.paragraph,100000):null,offset:Math.round(number(value.offset,0,1000000,0)),quote:typeof value.quote==='string'?value.quote.slice(0,80):'',fraction:number(value.fraction,0,1,0),inset:number(value.inset,-1000,1000,0)};
+  return {page:value.page,kind:value.kind==='text'?'text':'source',paragraph:Number.isInteger(value.paragraph)&&value.paragraph>=0?Math.min(value.paragraph,100000):null,offset:Math.round(number(value.offset,0,1000000,0)),quote:typeof value.quote==='string'?value.quote.slice(0,80):'',fraction:number(value.fraction,0,1,0),inset:number(value.inset,-1000,1000,0),...(normalizeBookPosition(value.bookPosition)?{bookPosition:normalizeBookPosition(value.bookPosition)}:{})};
 }
 
 function resolveTextOffset(text,anchor){
