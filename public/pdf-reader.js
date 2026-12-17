@@ -2289,8 +2289,8 @@ async function openPdfBlob(blob, metadata = {}) {
       try { localStorage.setItem(LAST_PDF_KEY, id); localStorage.setItem(LAST_MODE_KEY, 'pdf'); } catch (_) { /* optional */ }
       void touchPdfRecord(id);
     } else {
-      try { localStorage.setItem(LAST_MODE_KEY, 'html'); } catch (_) { /* optional */ }
-      notify('PDF opened, but could not be saved for offline reopening.');
+      try { localStorage.setItem(LAST_MODE_KEY, 'pdf'); } catch (_) { /* optional */ }
+      notify('PDF opened for this session. Local storage is full or unavailable; keep the original file.');
     }
     document.title = `${name.replace(/\.pdf$/i, '') || 'PDF'} — Folio Reader`;
     window.dispatchEvent(new CustomEvent('folio:library-changed'));
@@ -2303,7 +2303,6 @@ async function openPdfBlob(blob, metadata = {}) {
   }
 }
 async function loadCachedPdf(id) {
-  setPdfMode(true, false);
   try {
     const record = await getPdfRecord(id);
     if (!record?.blob) throw new Error('The saved PDF is no longer available in local storage.');
@@ -2324,6 +2323,7 @@ async function handleRemoteUrl(raw) {
   const progress = $('#pdfImportProgress');
   if (progress) progress.hidden = false;
   try {
+    persistPdfState();
     setPdfMode(true, false);
     setLoading(true, 'Downloading PDF…', 'Checking the remote address.', 4);
     $('#pdfViewport').hidden = true;
