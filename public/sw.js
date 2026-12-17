@@ -1,5 +1,5 @@
 /* Small offline app shell cache. Book payloads live in IndexedDB, not Cache Storage. */
-const CACHE_NAME = 'folio-shell-v27';
+const CACHE_NAME = 'folio-shell-v28';
 const APP_ASSETS = ['/index.html', '/style.css', '/app.js', '/progress.js', '/pdf-reader.js', '/document-engine.mjs', '/study-desk.js', '/language-learning.js', '/listen-follow.js', '/technical-pdf.js', '/ambient-sound.js', '/reading-queue.js', '/backup-restore.js', '/pwa.js', '/favicon.svg', '/site.webmanifest', '/icons/folio-192.png', '/icons/folio-512.png', '/icons/folio-512-maskable.png'];
 
 self.addEventListener('install', event => {
