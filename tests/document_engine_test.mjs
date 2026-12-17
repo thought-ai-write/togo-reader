@@ -47,3 +47,12 @@ test('vector paths group into a meaningful region',()=>{
 });
 test('page backgrounds do not become figures',()=>assert.equal(clusterVectorRegions([{x:0,y:0,w:612,h:792}],612,792).regions.length,0));
 test('unbounded vector complexity is marked uncertain',()=>assert.ok(clusterVectorRegions(Array.from({length:601},()=>({x:20,y:20,w:10,h:10})),612,792).uncertain));
+
+test('PDF.js whitespace items spanning the gutter do not hide two columns',()=>{
+  const rows=Array.from({length:6},(_,i)=>[item('Left column text.',45,720-i*18,145,12),item(' ',190,720-i*18,145,12),item('Right column text.',335,720-i*18,145,12)]).flat();
+  assert.equal(page(...rows).status,'legacy');
+});
+test('one large space does not classify an ordinary page as two columns',()=>{
+  const result=page(item('Opening words',45,720,90,12),item(' ',135,720,200,12),item('continued.',335,720,70,12),item('The next line is ordinary prose.',45,702,220,12));
+  assert.equal(result.status,'prose');
+});
