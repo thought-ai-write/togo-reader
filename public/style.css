@@ -1133,3 +1133,11 @@ body.pdf-mode .reader-first-toolbar .pdf-page-total strong { color:inherit; }
 .pdf-figure-caption { font-size:.8em; line-height:1.45; text-align:center; color:var(--pdf-reflow-ink); margin:.55em auto .25em; max-width:95%; }
 .pdf-figure-source { display:block; margin:.2em auto 0; border:0; background:none; color:var(--pdf-reflow-muted); font:11px system-ui,sans-serif; cursor:pointer; opacity:.65; }
 .pdf-figure-source:hover,.pdf-figure-source:focus-visible { opacity:1; text-decoration:underline; }
+
+/* Reading batch: measure typography by text size, with user-adjustable margins. */
+.pdf-reader-shell[data-reading-margins="narrow"] .pdf-reflow-content { padding-inline:clamp(12px,2vw,22px); }
+.pdf-reader-shell[data-reading-margins="normal"] .pdf-reflow-content { padding-inline:clamp(18px,4vw,46px); }
+.pdf-reader-shell[data-reading-margins="wide"] .pdf-reflow-content { padding-inline:clamp(24px,6vw,76px); }
+.pdf-reflow-content { font-kerning:normal; text-rendering:optimizeLegibility; }
+.pdf-reflow-paragraph { word-break:normal; overflow-wrap:break-word; }
+.pdf-reflow-heading { text-wrap:balance; }
