@@ -1174,3 +1174,25 @@ body.universal-html-mode .reading-column{padding-top:22px}
 body:not(.pdf-mode):not(.universal-html-mode).unified-library-open .unified-library{position:fixed;inset:0 auto 0 0;z-index:90;box-shadow:var(--shadow)}
 
 .pdf-ocr-notice{font:11px/1.5 system-ui,sans-serif;color:var(--pdf-reflow-muted);margin:.6em 0}.pdf-ocr-notice button{border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer;margin-inline-start:8px}
+
+/* Experimental book layout: one browser-generated column per viewport.
+   The source-page field stays independent of generated reading pages. */
+body.pdf-mode .pdf-viewport.pdf-book-active {overflow:hidden;scroll-behavior:auto;touch-action:pan-y;overscroll-behavior:contain;overflow-anchor:none;}
+body.pdf-mode .pdf-book-active .pdf-reflow-content {
+  box-sizing:border-box;display:block;max-width:none;width:var(--book-width,100%);height:var(--book-height,100%);
+  min-height:0;max-height:none;margin:0;padding:16px var(--book-side,18px) 20px;
+  column-count:1;column-width:auto;column-gap:calc(2 * var(--book-side,18px));column-fill:auto;
+  overflow:visible;
+}
+body.pdf-mode .pdf-book-active .pdf-reflow-page[data-book-outside]{display:none!important;}
+.pdf-book-active .pdf-reflow-paragraph{widows:2;orphans:2;}
+.pdf-book-active .pdf-reflow-heading{break-after:avoid;}
+.pdf-book-active .pdf-reading-figure,.pdf-book-active .pdf-inline-original-wrap{break-inside:avoid;margin-block:.5em;max-height:calc(var(--book-height) - 40px);overflow:visible;}
+.pdf-book-active .pdf-reading-figure-canvas,.pdf-book-active .pdf-inline-original{max-width:100%;max-height:calc(var(--book-height) - 155px);object-fit:contain;}
+.pdf-book-active .pdf-figure-placeholder{max-height:calc(var(--book-height) - 155px);}
+.pdf-book-active[aria-busy="true"]{cursor:progress;}
+.reader-exit-immersive[hidden]{display:none!important;}
+body.pdf-mode.reader-immersive .reader-first-toolbar,body.pdf-mode.reader-immersive .unified-library{display:none!important;}
+.reader-exit-immersive{position:fixed;top:max(5px,env(safe-area-inset-top));right:max(5px,env(safe-area-inset-right));z-index:65;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--ink);font:20px/1 system-ui,sans-serif;cursor:pointer;opacity:.65;}
+.reader-exit-immersive:hover,.reader-exit-immersive:focus-visible{opacity:1;}
+body.pdf-mode.reader-immersive .pdf-viewport{border:0;border-radius:0;}
