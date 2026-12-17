@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {inferFontStyle,collectStyleSpans,styledSlice} from '../public/document-formatting.mjs';
+const items=[{str:'One ',fontName:'regular'},{str:'bold',fontName:'bold'},{str:' and ',fontName:'regular'},{str:'italic',fontName:'italic'}];
+const styles={regular:{bold:false,italic:false},bold:{bold:true},italic:{italic:true}};
+const block={text:'One bold and italic',source:{itemIndices:[0,1,2,3]}};
+const escape=x=>x.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+test('font names give conservative emphasis hints',()=>{assert.deepEqual(inferFontStyle('ABCDEE+Helvetica-BoldOblique'),{bold:true,italic:true});assert.deepEqual(inferFontStyle('g_d0_f1'),{bold:false,italic:false});});
+test('source mapped emphasis preserves original character offsets',()=>assert.deepEqual(collectStyleSpans(block,items,styles),[{start:4,end:8,bold:true,italic:false},{start:13,end:19,bold:false,italic:true}]));
+test('ambiguous mappings are discarded instead of modifying words',()=>assert.deepEqual(collectStyleSpans({...block,text:'One different and italic'},items,styles),[]));
+test('rendered emphasis does not change the original words',()=>assert.equal(styledSlice(block.text,0,block.text.length,collectStyleSpans(block,items,styles),escape),'One <strong>bold</strong> and <em>italic</em>'));
+test('style ranges can be split by an annotation without duplicating text',()=>assert.equal(styledSlice(block.text,5,7,collectStyleSpans(block,items,styles),escape),'<strong>ol</strong>'));
+test('source HTML is escaped before formatting tags are applied',()=>assert.equal(styledSlice('<x>',0,3,[{start:0,end:3,bold:true}],escape),'<strong>&lt;x&gt;</strong>'));

@@ -1,6 +1,6 @@
 /* Small offline app shell cache. Book payloads live in IndexedDB, not Cache Storage. */
-const CACHE_NAME = 'folio-shell-v31';
-const APP_ASSETS = ['/index.html', '/style.css', '/app.js', '/progress.js', '/pdf-reader.js', '/document-engine.mjs', '/document-quality.mjs', '/reading-navigation.mjs', '/import-model.mjs', '/unified-library.mjs', '/study-desk.js', '/language-learning.js', '/listen-follow.js', '/technical-pdf.js', '/ambient-sound.js', '/reading-queue.js', '/backup-restore.js', '/pwa.js', '/favicon.svg', '/site.webmanifest', '/icons/folio-192.png', '/icons/folio-512.png', '/icons/folio-512-maskable.png'];
+const CACHE_NAME = 'folio-shell-v33';
+const APP_ASSETS = ['/index.html', '/style.css', '/app.js', '/progress.js', '/pdf-reader.js', '/document-engine.mjs', '/document-quality.mjs', '/document-formatting.mjs', '/reading-navigation.mjs', '/import-model.mjs', '/unified-library.mjs', '/study-desk.js', '/language-learning.js', '/listen-follow.js', '/technical-pdf.js', '/ambient-sound.js', '/reading-queue.js', '/backup-restore.js', '/pwa.js', '/favicon.svg', '/site.webmanifest', '/icons/folio-192.png', '/icons/folio-512.png', '/icons/folio-512-maskable.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_ASSETS)).then(() => self.skipWaiting()));

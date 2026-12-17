@@ -38,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v31/);
+  assert.match(serviceWorker, /folio-shell-v33/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -75,7 +75,7 @@ test('PDF reader includes layout fallback, source-page links, selectable highlig
   assert.match(reader, /rootMargin: '1000px 0px'/, 'nearby pages should be prepared lazily');
   assert.match(reader, /paragraphKinds/, 'extracted heading structure should be retained');
   assert.match(reader, /detectRepeatedRunningMatter/, 'repeated running headers/footers should be detected conservatively');
-  assert.match(reader, /schemaVersion: 7/, 'stale text caches should be rebuilt when extraction behavior changes');
+  assert.match(reader, /schemaVersion: 8/, 'stale text caches should be rebuilt when extraction behavior changes');
   assert.match(css, /pdf-reflow-page-pending/, 'pending pages need lightweight placeholders');
 });
 

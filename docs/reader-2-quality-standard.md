@@ -99,3 +99,25 @@ The GitHub Actions Reader quality workflow runs dependency installation, font/im
 - Generated all 30 actual PDF fixtures with native Node 22 from a Git-blob-verified copy of the generator. PyMuPDF independently opened and rendered all 30 without repair; reference text and declared source drawing/image counts matched where applicable. This validates the fixtures, not the reader's PDF.js reconstruction accuracy or figure placement.
 - Network/DNS constraints prevented npm dependency installation, the real PDF.js benchmark, Docling conversion and full application browser testing. The build configuration, font asset packaging and CI must be validated in a connected environment. No new lockfile was generated.
 - True fixed screen pagination, rich formatting, representative published-document corpus, automated visual fidelity checks and exact browser resume testing remain open. Existing viewport-sized screen turns remain in use. Do not mark this batch production-ready.
+
+## Batch 3 follow-up — line-aware reading and browser regression
+
+The completed GitHub Actions rerun for PR #7 passed the dependency build, syntax checks, all targeted Node tests and all 30 generated PDF fixtures after correcting whitespace-spanning column detection. PR #7 was merged into main. This is not certification against independently published books.
+
+The next branch measures actual DOM text-line and figure rectangles for screen turns, choosing a nearby reading boundary instead of always scrolling a fixed viewport distance. It uses an overlapping fallback when a suitable boundary is not available or an illustration is larger than the screen. Continuous scrolling and source-page navigation remain unchanged. The original-page figure is also included on extraction exceptions. This is line-aware scrolling, not independent fixed-layout pagination or a generated book page count.
+
+Five added navigation fixtures cover line alignment, illustration boundaries, oversized artwork, backwards turns and scroll limits. All 17 navigation helper tests passed in the JavaScript harness. A separate GitHub Actions Chromium workflow opens the built application using local PDF.js assets, tests ordinary prose, long-document screen turns, two-column source fallback and image-only OCR affordances at desktop and mobile viewport sizes. The extra navigation PDF is not scored as part of the 30-fixture benchmark. Browser results are pending until the workflow completes. Real published-document benchmarks, Docling comparison, exact resume validation, true fixed pagination and accounts remain open.
+
+## Consolidated follow-up — formatting and converter comparison
+
+PR #8's initial head passed both Reader quality and Reader browser integration (desktop/mobile); subsequent commits need fresh CI. This branch now preserves bold/italic only when named source fonts provide evidence and every source fragment maps exactly to the reconstructed paragraph. Style ranges use the existing character offsets, so search/highlight rendering does not rewrite text. Generic fonts, ambiguous normalization and old annotated/OCR caches may remain plain. The PDF.js font object lookup is guarded and version-sensitive; there is no general superscript, subscript, equation or arbitrary tagged-PDF style reconstruction yet. Schema 8 refreshes ordinary cached pages, retaining annotated/OCR pages. Six formatting unit fixtures passed in a JavaScript harness. An additional generated standard-font PDF is checked in the browser workflow; the new end-to-end result is not yet verified.
+
+The optional Docling trial now supports selecting document IDs and discards stale exports before converting. To compare on identical generated prose references, run:
+
+```sh
+npm run benchmark:pdf
+python scripts/benchmark-docling.py --ids prose-0 prose-1 prose-2 prose-3 prose-4
+python scripts/compare-converters.py
+```
+
+The comparison reports paired character and word accuracy and Docling conversion duration. It is intentionally restricted to reference-labelled ordinary prose; visual fidelity requires manual or independently labelled figure evaluation. Docling has not been installed or run in this environment, so no accuracy or speed comparison is claimed. The 30 independently published-document benchmark, fixed screen pagination, more rich-format roles and precise restoration tests remain to be completed. Accounts are deferred until these reading-quality gates are addressed.

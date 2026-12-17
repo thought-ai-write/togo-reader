@@ -36,4 +36,26 @@ function traverseJump(history,current,direction,maxPage=10000){
   return {target,history:{back:back.slice(-40),forward:forward.slice(-40)}};
 }
 
-export {normalizeAnchor,resolveTextOffset,screenTurnTop,recordJump,traverseJump};
+// Measure page boundaries against real line/figure rectangles, not a fixed line-height guess.
+// Coordinates are in the scroll container's content space. A long figure may require
+// more than one screen; in that case retain the safe overlapping scroll fallback.
+function lineAwareTurn(top,height,maxTop,direction,boxes,inset=16){
+  if(!Number.isFinite(top)||!Number.isFinite(height)||height<=0)return 0;
+  const fallback=screenTurnTop(top,height,maxTop,direction,26);
+  const start=top+inset,end=top+height-inset;
+  const valid=(Array.isArray(boxes)?boxes:[]).filter(b=>Number.isFinite(b.top)&&Number.isFinite(b.bottom)&&b.bottom>b.top).sort((a,b)=>a.top-b.top||a.bottom-b.bottom);
+  const minMove=Math.max(20,height*.18);
+  if(direction>0){
+    // The first line or figure not completely displayed becomes the next start.
+    const next=valid.find(b=>b.bottom>end+.5&&b.top>=start+minMove&&b.top<=end+height*.22);
+    const oversized=valid.some(b=>b.kind==='figure'&&b.top<start+minMove&&b.bottom>end);
+    if(!next||oversized)return fallback;
+    return Math.max(0,Math.min(maxTop,next.top-inset));
+  }
+  const wanted=start-height+2*inset;
+  const previous=valid.find(b=>b.top>=wanted-.5&&b.top<start-minMove);
+  if(!previous||previous.top-wanted>height*.22)return fallback;
+  return Math.max(0,Math.min(maxTop,previous.top-inset));
+}
+
+export {normalizeAnchor,resolveTextOffset,screenTurnTop,lineAwareTurn,recordJump,traverseJump};

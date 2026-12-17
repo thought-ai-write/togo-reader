@@ -4,13 +4,15 @@ import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const escapePdf=s=>s.replace(/[\\()]/g,'\\$&');
-const line=(text,x,y,size=12)=>'BT /F1 '+size+' Tf 1 0 0 1 '+x+' '+y+' Tm ('+escapePdf(text)+') Tj ET\n';
+const line=(text,x,y,size=12,font='F1')=>'BT /'+font+' '+size+' Tf 1 0 0 1 '+x+' '+y+' Tm ('+escapePdf(text)+') Tj ET\n';
 const image='q 240 0 0 140 80 425 cm /Im1 Do Q\n';
 const stream=(bytes,dict='')=>Buffer.concat([Buffer.from('<< /Length '+bytes.length+' '+dict+' >>\nstream\n'),bytes,Buffer.from('\nendstream')]);
-function pdf(content,withImage=false){
+function pdf(content,withImage=false,withStyles=false){
+  if(withImage&&withStyles)throw new Error('Use separate image and style fixtures.');
   const pixels=Buffer.alloc(64*40);for(let y=0;y<40;y++)for(let x=0;x<64;x++)pixels[y*64+x]=((x>>3)+(y>>3))%2?220:50;
-  const objects=[null,Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> '+(withImage?'/XObject << /Im1 6 0 R >>':'')+' >> /Contents 5 0 R >>'),Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),stream(Buffer.from(content))];
+  const objects=[null,Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R '+(withStyles?'/F2 6 0 R /F3 7 0 R ':'')+'>> '+(withImage?'/XObject << /Im1 6 0 R >>':'')+' >> /Contents 5 0 R >>'),Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),stream(Buffer.from(content))];
   if(withImage)objects.push(stream(pixels,'/Type /XObject /Subtype /Image /Width 64 /Height 40 /ColorSpace /DeviceGray /BitsPerComponent 8'));
+  if(withStyles)for(const name of ['Helvetica-Bold','Helvetica-Oblique'])objects.push(Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /'+name+' /Encoding /WinAnsiEncoding >>'));
   const chunks=[Buffer.from('%PDF-1.4\n')],offsets=[0];let offset=chunks[0].length;
   for(let i=1;i<objects.length;i++){offsets.push(offset);const part=Buffer.concat([Buffer.from(i+' 0 obj\n'),objects[i],Buffer.from('\nendobj\n')]);chunks.push(part);offset+=part.length;}
   const xref='xref\n0 '+objects.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+objects.length+' /Root 1 0 R >>\nstartxref\n'+offset+'\n%%EOF\n';
@@ -37,6 +39,11 @@ export async function generateFixtures(directory){
     const broken=i<3?'T h i s i s a b r o k e n p a g e':'||||||||||||||||||||||||';
     await add('encoding-'+i,'corrupt-text-like',line(broken,60,720),{expected:'source-or-legacy'});
   }
+  // Extra navigation fixture is intentionally outside the 30-document scoring manifest.
+  const navigation=Array.from({length:44},(_,i)=>line('Reading line '+(i+1)+' contains a complete sentence for navigation.',48,742-i*15,12)).join('');
+  await writeFile(join(directory,'navigation-long.pdf'),pdf(navigation));
+  const styled=line('A regular sentence.',50,720)+line('A bold sentence.',50,705,12,'F2')+line('An italic sentence.',50,690,12,'F3');
+  await writeFile(join(directory,'styled-prose.pdf'),pdf(styled,false,true));
   await writeFile(join(directory,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');return manifest;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const manifest=await generateFixtures(process.argv[2]||'benchmarks/generated');console.log('Generated '+manifest.length+' PDF fixtures.');}
