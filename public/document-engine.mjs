@@ -93,7 +93,10 @@ function planIllustratedPage(paragraphs, kinds, bounds, regions, pageHeight) {
   for(const fig of entries){
     // A crop intersecting substantial text can duplicate content or omit artwork.
     // Preserve the whole source instead of inventing reading order.
-    if(rows.some(r=>r.text.trim()&&overlap(fig,r)>Math.max(12,r.w*r.h*.12)))return {figures:[],sourceRequired:true,reason:'illustration overlaps text'};
+    // Even a short chart label can occupy very little of a large figure. Check
+    // coverage relative to the text as well as the graphic, so labels cannot be
+    // accidentally duplicated as prose outside a source crop.
+    if(rows.some(r=>r.text.trim()&&overlap(fig,r)>12&&(overlap(fig,r)>r.w*r.h*.12||overlap(fig,r)>fig.w*fig.h*.03)))return {figures:[],sourceRequired:true,reason:'illustration overlaps text'};
     const candidates=rows.filter(r=>r.kind==='caption'&&!used.has(r.index)&&xOverlap(fig,r)>=Math.min(r.w,fig.w)*.35)
       .map(r=>({r,gap:Math.max(r.y-(fig.y+fig.h),fig.y-(r.y+r.h),0)}))
       .filter(x=>x.gap<=Math.min(48,pageHeight*.07)).sort((a,b)=>a.gap-b.gap);
@@ -101,7 +104,8 @@ function planIllustratedPage(paragraphs, kinds, bounds, regions, pageHeight) {
     if(candidates.length && (candidates.length===1||candidates[1].gap-candidates[0].gap>8)){
       const chosen=candidates[0].r;
       const between=rows.some(r=>r.index!==chosen.index&&r.kind!=='caption'&&r.y>=Math.min(chosen.y+chosen.h,fig.y+fig.h)&&r.y+r.h<=Math.max(chosen.y,fig.y));
-      if(!between){fig.captionIndex=chosen.index;used.add(chosen.index);}
+      const rival=entries.some(other=>other!==fig&&xOverlap(other,chosen)>=Math.min(chosen.w,other.w)*.35&&Math.max(chosen.y-(other.y+other.h),other.y-(chosen.y+chosen.h),0)<=candidates[0].gap+8);
+      if(!between&&!rival){fig.captionIndex=chosen.index;used.add(chosen.index);}
     }
     const following=rows.find(r=>r.y>=fig.y+fig.h-3);
     fig.beforeIndex=following?.index??paragraphs.length;
