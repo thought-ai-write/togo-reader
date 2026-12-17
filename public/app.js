@@ -1303,9 +1303,11 @@
     renderToc($('#tocNav'));
     registerServiceWorker();
     // Let the PDF reader restore its last saved document without also downloading the default HTML book.
-    let lastMode = 'html';
-    try { lastMode = localStorage.getItem('folio-last-reader-mode-v1') || 'html'; } catch (_) { /* default mode */ }
-    if (lastMode !== 'pdf') loadBook(DEFAULT_URL, { initial: true });
+    let lastMode = 'pdf';
+    try { lastMode = localStorage.getItem('folio-last-reader-mode-v1') || 'pdf'; } catch (_) { /* default mode */ }
+    $('#loadingState').hidden = true;
+    // Do not fetch a default Gutenberg book on startup. Existing HTML books remain in the library.
+    if (lastMode === 'html') renderLibrary();
   }
 
   // Small stable bridge for the research desk. It exposes navigation and current-document
