@@ -176,6 +176,22 @@ def main():
                 assert page.locator("#readingContent img[src*='example.invalid']").count() == 0
                 page.locator("#readingContent .converted-source-link").first.click()
                 page.wait_for_function("document.body.classList.contains('pdf-mode') && document.querySelector('#pdfViewMode').value==='scroll' && document.querySelector('#pdfDocumentTitle').textContent.includes('image-only-0')")
+                # Exercise a distant original-page jump and recycling on a multi-page PDF.
+                window_hash = hashlib.sha256((fixtures / "book-window.pdf").read_bytes()).hexdigest()
+                assert page.evaluate("(id) => window.FolioPDFLibrary.openSource(id, 1)", "pdf-" + window_hash)
+                page.wait_for_selector('#pdfPages .pdf-page-frame[data-page="1"].is-rendered canvas', state="attached")
+                page.locator("#pdfPageInput").fill("7")
+                page.locator("#pdfPageInput").press("Enter")
+                page.wait_for_selector('#pdfPages .pdf-page-frame[data-page="7"].is-rendered canvas', state="attached")
+                page.wait_for_function("""() => !document.querySelector('#pdfPages .pdf-page-frame[data-page="1"] canvas')""")
+                assert page.locator("#pdfPages .pdf-page-frame.is-rendering").count() <= 2
+                # Keyboard focus moves to search when opening the optional shelf.
+                page.locator("#pdfReaderShell [data-library-toggle]").first.click()
+                page.wait_for_function("document.activeElement?.id === 'unifiedSearch'")
+                page.locator("#unifiedSearch").fill("book-window")
+                page.wait_for_function("""() => document.querySelector('#unifiedLibraryList').textContent.includes('book-window')""")
+                page.locator("#unifiedClose").click()
+                page.wait_for_selector("#unifiedLibrary", state="hidden")
                 # Import real compressed EPUB bytes, preserving spine order and local art.
                 page.locator("#unifiedFile").set_input_files({"name": "fixture.epub", "mimeType": "application/epub+zip", "buffer": epub_fixture()})
                 page.wait_for_selector("#readingContent h1:has-text('Second section')", state="visible")
