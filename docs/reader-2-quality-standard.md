@@ -157,3 +157,7 @@ PR #11 passed both quality and browser workflows and merged. Account synchroniza
 ## Batch D — structured advanced conversion
 
 PR #12 merged with both quality/browser workflows passing; Supabase provisioning and automatic sync explicitly deferred. Optional local Docling PDF conversion and structured JSON import now implemented, with SHA-256-linked original pages, escaped merged-cell tables, embedded artwork, explicit missing-content notices, footnote/formula text blocks and image-aware storage accounting. Ten adapter fixtures passed in the JavaScript harness. Actual converter-output and browser integration runs remain pending. See [advanced conversion](advanced-conversion.md). Native PDF fidelity and the independent published-document benchmark are not complete.
+
+## Batch F — EPUB and saved article importing
+
+PR #13 merged after all three workflows passed. This branch adds local EPUB 2/3 spine-based reading, bounded ZIP extraction, sanitized chapters, embedded illustrations, metadata and section navigation, and Readability extraction from saved HTML. See [EPUB import scope](epub-imports.md). Four pure path/CRC checks passed; native archive/decompression and browser tests pending CI. Full EPUB navigation, PDF-style pagination for imported books, browser extension, published-PDF corpus, performance and product cleanup remain open. Supabase remains deferred.
