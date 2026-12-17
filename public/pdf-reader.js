@@ -51,7 +51,7 @@ const FONT_CHOICES = [
 ];
 const FONT_BY_VALUE = Object.fromEntries(FONT_CHOICES.map(font => [font.value, font]));
 const defaultSettings = {
-  theme: 'zen', trueBlack: false, font: 'literary', fontSize: 19, lineHeight: 1.75,
+  theme: 'zen', trueBlack: false, font: 'literary', fontSize: 19, lineHeight: 1.6,
   textWidth: 720, textAlign: 'left', paragraphSpacing: 1.35, pageTurns: true, readingMargins: 'normal'
 };
 function safeParse(key, fallback) {
@@ -815,6 +815,8 @@ function captureReadingAnchor(){
   if(!v.height||viewport.hidden)return normalizeAnchor(fallback,pdfDocument.numPages);
   const lineY=v.top+Math.min(18,v.height*.08);
   if(readingReflow()){
+    const visibleFigure=document.elementFromPoint(v.left+v.width*.5,lineY)?.closest('.pdf-reading-figure');
+    if(visibleFigure){const section=visibleFigure.closest('.pdf-reflow-page'),r=visibleFigure.getBoundingClientRect();const figures=[...section.querySelectorAll('.pdf-reading-figure')];return normalizeAnchor({page:Number(section.dataset.page),kind:'source',paragraph:figures.indexOf(visibleFigure),fraction:Math.max(0,Math.min(1,(lineY-r.top)/Math.max(1,r.height)))},pdfDocument.numPages);}
     // Sample the viewport and adjacent source sections. Source page counters are
     // not assumed to be exact when a paragraph spans many screen heights.
     const candidates=new Set();
@@ -873,9 +875,9 @@ async function restoreReadingAnchor(raw){
         }
         if(element){const nodes=paragraphTextNodes(element),text=nodes.map(n=>n.textContent).join('');rect=textRangeAt(nodes,resolveTextOffset(text,anchor))?.getBoundingClientRect();}
       }
-      if(!element)element=section?.querySelector('.pdf-reading-figure')||reflowPageAnchor(section);
+      if(!element)element=section?.querySelectorAll('.pdf-reading-figure')[anchor.kind==='source'&&anchor.paragraph!==null?anchor.paragraph:0]||reflowPageAnchor(section);
     }else element=$('#pdfPages .pdf-page-frame[data-page="'+anchor.page+'"]');
-    if(element){const r=element.getBoundingClientRect();const top=rect?rect.top-anchor.inset:r.top+r.height*anchor.fraction-18;viewport.scrollTop+=top-v.top;}
+    if(element&&element.getClientRects().length){const r=element.getBoundingClientRect();const top=rect?rect.top-anchor.inset:r.top+r.height*anchor.fraction-18;viewport.scrollTop+=top-v.top;}
     updateCurrentPage(anchor.page,false);
   }finally{if(token===navigationGeneration){restoringAnchor=false;pendingResume=null;queuePositionSave();}}
 }
@@ -895,7 +897,7 @@ function moveReadingHistory(direction){
   if(!pdfDocument)return;
   const result=traverseJump(jumpHistory,captureReadingAnchor(),direction,pdfDocument.numPages);
   if(!result.target)return;
-  jumpHistory=result.history;closePdfPanel();void restoreReadingAnchor(result.target);
+  jumpHistory=result.history;closePdfPanel();void restoreReadingAnchor(result.target).catch(()=>notify('Could not restore this reading position. Use the original page field to jump back.'));
 }
 function turnReadingScreen(direction){
   if(!pdfDocument)return;
