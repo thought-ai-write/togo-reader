@@ -90,4 +90,23 @@ function planIllustratedPage(paragraphs, kinds, bounds, regions, pageHeight) {
   return {figures:entries,sourceRequired:false};
 }
 
-export { buildProsePage, joinWrappedLine, canJoinSourceBlocks, planIllustratedPage };
+function clusterVectorRegions(paths,width,height){
+  const area=width*height;
+  const valid=paths.filter(r=>[r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.w>=0&&r.h>=0&&r.w*r.h<area*.85);
+  if(valid.length>600)return {regions:[],uncertain:true};
+  const clusters=[];
+  for(const path of valid){
+    let c={x:path.x,y:path.y,w:Math.max(path.w,1),h:Math.max(path.h,1),count:1};
+    for(let i=clusters.length-1;i>=0;i--){
+      const b=clusters[i];
+      if(c.x>b.x+b.w+12||b.x>c.x+c.w+12||c.y>b.y+b.h+12||b.y>c.y+c.h+12)continue;
+      const x=Math.min(c.x,b.x),y=Math.min(c.y,b.y);
+      c={x,y,w:Math.max(c.x+c.w,b.x+b.w)-x,h:Math.max(c.y+c.h,b.y+b.h)-y,count:c.count+b.count};
+      clusters.splice(i,1);
+    }
+    clusters.push(c);
+  }
+  return {regions:clusters.filter(r=>r.count>=5&&r.w>=55&&r.h>=35&&r.w*r.h>=area*.012).map(r=>({x:Math.max(0,r.x-4),y:Math.max(0,r.y-4),w:Math.min(width,r.x+r.w+4)-Math.max(0,r.x-4),h:Math.min(height,r.y+r.h+4)-Math.max(0,r.y-4),kind:'vector'})),uncertain:false};
+}
+
+export { buildProsePage, joinWrappedLine, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions };
