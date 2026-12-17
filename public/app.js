@@ -107,7 +107,7 @@
   async function toggleTextBook(){if(!htmlActive()||restoringHtmlPosition)return;textPagination=await textPaginationPromise;if(!textPagination){toast('Book pagination unavailable.',false);return;}const anchor=captureTextPlace()||textAnchor;textBookMode=!textBookMode;await layoutTextReader(anchor);}
   function turnTextBook(direction){if(!htmlActive()||!textBookMode||textLayoutPending||activeModal||document.querySelector('dialog[open]'))return;const v=textViewport();v.scrollTo({left:textPagination.pageTarget(v.scrollLeft,v.clientWidth,textExtent,direction),top:0,behavior:'instant'});textAnchor=captureTextPlace();lastPositionWrite=0;updateProgress();textControls();}
   function queueTextLayout(){if(!htmlActive()||!textBookMode||restoringHtmlPosition)return;const anchor=textAnchor;textLayoutPending=true;clearTimeout(textResizeTimer);textResizeTimer=setTimeout(()=>void layoutTextReader(anchor),100);}
-  function setTextImmersive(value){if(!htmlActive())return;const anchor=captureTextPlace()||textAnchor;textImmersive=Boolean(value);if(textImmersive)window.FolioImport?.closeLibrary();void layoutTextReader(anchor);}
+  function setTextImmersive(value){if(!htmlActive()||restoringHtmlPosition)return;const anchor=captureTextPlace()||textAnchor;textImmersive=Boolean(value);if(textImmersive)window.FolioImport?.closeLibrary();void layoutTextReader(anchor);}
   let showOnlySaved = false;
   let renderGeneration = 0;
   let loadGeneration = 0;
@@ -441,7 +441,7 @@
     modalBackdrop.hidden = true;
     document.body.classList.remove('modal-open');
     if (restoreFocus) {
-      const focusTarget = $('#settingsOpen');
+      const focusTarget = htmlActive()?$('#unifiedHtmlSettings'):$('#settingsOpen');
       if (focusTarget) focusTarget.focus({ preventScroll: true });
     }
   }
@@ -1349,6 +1349,10 @@
   $('#htmlBookNext').addEventListener('click',()=>turnTextBook(1));
   $('#htmlEnterImmersive').addEventListener('click',()=>setTextImmersive(true));
   $('#htmlExitImmersive').addEventListener('click',()=>setTextImmersive(false));
+  let textTouch=null;
+  textViewport().addEventListener('touchstart',event=>{if(textBookMode&&event.touches.length===1&&!event.target.closest('button,input,textarea,select,a,.imported-table,pre'))textTouch={x:event.touches[0].clientX,y:event.touches[0].clientY};else textTouch=null;},{passive:true});
+  textViewport().addEventListener('touchcancel',()=>{textTouch=null;},{passive:true});
+  textViewport().addEventListener('touchend',event=>{const start=textTouch;textTouch=null;if(!start||!textBookMode||!event.changedTouches.length||!window.getSelection()?.isCollapsed)return;const dx=event.changedTouches[0].clientX-start.x,dy=event.changedTouches[0].clientY-start.y;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)turnTextBook(dx<0?1:-1);},{passive:true});
   textViewport().addEventListener('scroll',()=>{if(textBookMode&&!textLayoutPending){updateProgress();textControls();}},{passive:true});
   if('ResizeObserver' in window)new ResizeObserver(()=>queueTextLayout()).observe(textViewport());
   document.fonts?.addEventListener?.('loadingdone',queueTextLayout);
