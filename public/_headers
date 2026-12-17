@@ -20,3 +20,6 @@
 
 /audio/*
   Cache-Control: public, max-age=86400
+
+/vendor/imports/sync-config.json
+  Cache-Control: no-store
