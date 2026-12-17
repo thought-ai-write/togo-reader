@@ -1,4 +1,4 @@
-import {bookWindow,bookColumn,columnForRect} from './book-pagination.mjs';
+import {bookWindow,bookColumn,columnForRect,restoreBookColumn} from './book-pagination.mjs';
 import { inferFontStyle, collectStyleSpans, styledSlice } from './document-formatting.mjs';
 import { assessOcrResult } from './document-quality.mjs';
 import { normalizeAnchor, resolveTextOffset, lineAwareTurn, recordJump, traverseJump } from './reading-navigation.mjs';
@@ -836,8 +836,13 @@ function bookScrollTo(rect){
   if(!rect)return;
   v.scrollTo({left:columnForRect(rect,v.getBoundingClientRect(),v.scrollLeft,v.clientWidth,v.scrollWidth-v.clientWidth),top:0,behavior:'instant'});
 }
+function currentBookPosition(){
+  const v=$('#pdfViewport');if(!bookActive()||!v.clientWidth||!bookState.start)return null;
+  const layout=JSON.stringify([v.clientWidth,v.clientHeight,pdfSettings.font,pdfSettings.fontSize,pdfSettings.lineHeight,pdfSettings.textWidth,pdfSettings.textAlign,pdfSettings.paragraphSpacing,pdfSettings.readingMargins,pdfSettings.theme,Boolean(pdfSettings.trueBlack),Boolean(document.body.classList.contains('reader-immersive'))]);
+  return {start:bookState.start,end:bookState.end,column:Math.round(v.scrollLeft/v.clientWidth),layout};
+}
 function captureBookAnchor(){
-  const v=$('#pdfViewport'),frame=v.getBoundingClientRect();
+  const v=$('#pdfViewport'),frame=v.getBoundingClientRect(),bookPosition=currentBookPosition();
   const visible=r=>r.width>0&&r.height>0&&r.right>frame.left+1&&r.left<frame.right-1&&r.bottom>frame.top&&r.top<frame.bottom;
   const candidates=[];
   for(const section of $$('.pdf-reflow-page:not([data-book-outside])', $('#pdfReflowContent'))){
@@ -852,16 +857,16 @@ function captureBookAnchor(){
     const {element,page}=entry;
     if(element.matches('figure')){
       const figures=[...element.closest('.pdf-reflow-page').querySelectorAll('.pdf-reading-figure')];
-      return normalizeAnchor({page,kind:'source',paragraph:figures.indexOf(element),fraction:0},pdfDocument.numPages);
+      return normalizeAnchor({page,kind:'source',paragraph:figures.indexOf(element),fraction:0,bookPosition},pdfDocument.numPages);
     }
     const nodes=paragraphTextNodes(element),text=nodes.map(n=>n.textContent).join('');
     if(!text.length)continue;
     let lo=0,hi=text.length-1;
     while(lo<hi){const mid=Math.floor((lo+hi)/2),r=textRangeAt(nodes,mid)?.getBoundingClientRect();if(r&&r.right<=frame.left+1)lo=mid+1;else hi=mid;}
     const rect=textRangeAt(nodes,lo)?.getBoundingClientRect();
-    if(rect&&visible(rect))return normalizeAnchor({page,kind:'text',paragraph:Number(element.dataset.paragraphIndex),offset:lo,quote:text.slice(lo,lo+64),fraction:0,inset:0},pdfDocument.numPages);
+    if(rect&&visible(rect))return normalizeAnchor({page,kind:'text',paragraph:Number(element.dataset.paragraphIndex),offset:lo,quote:text.slice(lo,lo+64),fraction:0,inset:0,bookPosition},pdfDocument.numPages);
   }
-  return normalizeAnchor({page:currentPage,kind:'source',fraction:0},pdfDocument.numPages);
+  return normalizeAnchor({page:currentPage,kind:'source',fraction:0,bookPosition},pdfDocument.numPages);
 }
 async function prepareBookWindow(page){
   if(!wantsBook()||!pdfDocument||!textBlocks.length)return false;
@@ -883,18 +888,24 @@ async function prepareBookWindow(page){
       await ensureReflowPage(n);
     }
     if(doc!==pdfDocument||bookState.token!==token||!wantsBook())return false;
-    if(document.fonts?.ready)await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,500))]);
+    if(document.fonts?.ready)await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,2000))]);
     if(bookState.token!==token||doc!==pdfDocument)return false;
     measureBookLayout();
-    await new Promise(r=>requestAnimationFrame(r));
-    return bookState.token===token&&doc===pdfDocument;
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    if(bookState.token!==token||doc!==pdfDocument)return false;
+    alignBookExtent();
+    return true;
   })();
   bookState.promise=work;
   try{return await work;}finally{if(bookState.token===token){bookState.promise=null;v.removeAttribute('aria-busy');}}
 }
-async function restoreBookAnchor(anchor){
+async function restoreBookAnchor(anchor,token=navigationGeneration){
   const doc=pdfDocument;
-  if(!await prepareBookWindow(anchor.page)||doc!==pdfDocument||!wantsBook()||anchor.page<bookState.start||anchor.page>bookState.end)return;
+  if(!await prepareBookWindow(anchor.page)||doc!==pdfDocument||token!==navigationGeneration||!wantsBook()||anchor.page<bookState.start||anchor.page>bookState.end)return;
+  const v=$('#pdfViewport');
+  alignBookExtent();
+  const savedColumn=restoreBookColumn(anchor.bookPosition,currentBookPosition(),v.clientWidth,Math.max(0,v.scrollWidth-v.clientWidth));
+  if(savedColumn!==null){v.scrollTo({left:savedColumn,top:0,behavior:'instant'});updateCurrentPage(anchor.page,false);return;}
   const section=$('.pdf-reflow-page[data-page="'+anchor.page+'"]', $('#pdfReflowContent'));
   if(!section)return;
   let rect=null;
@@ -980,7 +991,7 @@ async function restoreReadingAnchor(raw){
   const doc=pdfDocument,token=++navigationGeneration;
   restoringAnchor=true;
   try{
-    if(wantsBook()){await restoreBookAnchor(anchor);return;}
+    if(wantsBook()){await restoreBookAnchor(anchor,token);return;}
     if(readingReflow()){await ensureReflowPage(anchor.page);if(doc!==pdfDocument||token!==navigationGeneration)return;}
     goToPage(anchor.page,false);
     if(!readingReflow()&&viewMode!=='technical')await renderPage(anchor.page);
@@ -1062,7 +1073,7 @@ function turnReadingScreen(direction){
   viewport.scrollTo({top,behavior:'auto'});queuePositionSave();
 }
 async function turnBookPage(direction){
-  if(bookState.promise||!await prepareBookWindow(currentPage))return;
+  if(restoringAnchor||layoutAnchor||bookState.promise||!await prepareBookWindow(currentPage))return;
   alignBookExtent();
   const v=$('#pdfViewport'),width=v.clientWidth,max=Math.max(0,v.scrollWidth-width);
   const left=bookColumn(v.scrollLeft,width,max);
@@ -1075,12 +1086,12 @@ async function turnBookPage(direction){
     const previous=bookState.start-1;
     if(await prepareBookWindow(previous)){v.scrollLeft=Math.max(0,v.scrollWidth-width);updateCurrentPage(previous);}
   }else v.scrollTo({left:bookColumn(left+direction*width,width,max),top:0,behavior:'instant'});
-  queuePositionSave();
+  persistPdfState();queuePositionSave();
 }
 function goToPage(pageNumber, smooth = true) {
   if (!pdfDocument) return;
   const page = Math.round(clamp(pageNumber, 1, pdfDocument.numPages));
-  if(wantsBook()){void restoreBookAnchor({page,kind:'source',paragraph:null}).then(()=>queuePositionSave()).catch(()=>notify('Book page could not be prepared.'));return;}
+  if(wantsBook()){void restoreReadingAnchor({page,kind:'source',paragraph:null}).catch(()=>notify('Book page could not be prepared.'));return;}
   currentPage = page;
   $('#pdfPageInput').value = String(page);
   if (viewMode === 'single') setPageVisibilityForMode();
@@ -1180,7 +1191,7 @@ function updateViewMode(nextMode) {
       reflowPromise = buildReflowText().catch(error => {
         $('#pdfReflowContent').innerHTML = `<div class="pdf-reflow-notice"><strong>Reading view could not be prepared.</strong><p>${escapeHtml(error?.message || 'The PDF text could not be extracted.')}</p><button type="button" class="pdf-primary-button" data-pdf-view="scroll">Return to original layout</button></div>`;
       });
-    } else { const resumePage=currentPage; renderReflowBlocks(); observeReflowPages(); goToPage(resumePage,false); resumeAfterPreparation(); }
+    } else { const resumePage=currentPage; renderReflowBlocks(); observeReflowPages(); if(pendingResume)resumeAfterPreparation();else goToPage(resumePage,false); }
   } else {
     extractionGeneration++;
     $('#pdfTechnicalLayout').hidden = true;
@@ -1620,7 +1631,7 @@ async function buildReflowText() {
       const anchoredPages = new Set((currentPdfState().annotations || []).map(a=>a.page));
       textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 9 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
       textByPage = new Map(textBlocks.filter(block => !block.pending).map(block => [block.page, block]));
-      renderReflowBlocks(); observeReflowPages(); goToPage(pendingResume?.page || currentPage, false); resumeAfterPreparation();
+      renderReflowBlocks(); observeReflowPages(); if(pendingResume)resumeAfterPreparation();else goToPage(currentPage,false);
       setStatus(textBlocks.some(block => block.pending) ? 'Saved page text restored · new pages prepare as you read' : 'Reading text restored from local cache');
       return;
     }
@@ -1631,8 +1642,7 @@ async function buildReflowText() {
   });
   renderReflowBlocks();
   observeReflowPages();
-  goToPage(pendingResume?.page || currentPage, false);
-  resumeAfterPreparation();
+  if(pendingResume)resumeAfterPreparation();else goToPage(currentPage,false);
   setStatus(`Smart Reading ready · preparing page ${currentPage} first`);
 }
 function renderAnnotatedText(text, page, paragraphIndex, styles = []) {
@@ -2830,11 +2840,13 @@ function bindEvents() {
   document.addEventListener('selectionchange', () => {
     if (pdfSelectionToolbar && !window.getSelection()?.toString().trim()) pdfSelectionToolbar.hidden = true;
   });
-  window.addEventListener('resize', () => { if (!pdfDocument) return; if(bookActive()){const anchor=layoutAnchor||captureBookAnchor();measureBookLayout();scheduleLayoutRestore(anchor);} else if (viewMode === 'technical') void renderTechnicalPage(currentPage); else if (!['reflow', 'smart'].includes(viewMode)) rerenderNearbyPages(); }, { passive: true });
+  window.addEventListener('resize', () => { if (!pdfDocument) return; if(bookActive()){if(restoringAnchor||pendingResume||bookState.promise)return;const anchor=layoutAnchor||captureBookAnchor();measureBookLayout();scheduleLayoutRestore(anchor);} else if (viewMode === 'technical') void renderTechnicalPage(currentPage); else if (!['reflow', 'smart'].includes(viewMode)) rerenderNearbyPages(); }, { passive: true });
   window.addEventListener('folio:discover-return-pdf', () => restorePdfDiscoverOrigin());
   window.addEventListener('folio:pdf-search-navigate', event => navigatePdfSearch(Number(event.detail?.direction) || 1));
   window.addEventListener('folio:pdf-search-close', () => { pdfSearchMatches = []; pdfSearchMatchIndex = -1; $('#searchMatchNavigator').hidden = true; });
   window.addEventListener('beforeunload', () => { if (positionSaveTimer) clearTimeout(positionSaveTimer); persistPdfState(); });
+  window.addEventListener('pagehide',()=>persistPdfState());
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persistPdfState();});
   // When a PDF is active, the global search/settings/library controls should open PDF tools.
   for (const [id, panelName] of [['searchOpen', 'search'], ['settingsOpen', 'settings'], ['libraryOpen', 'import'], ['studyDeskOpen', 'study']]) {
     $(`#${id}`).addEventListener('click', event => {
