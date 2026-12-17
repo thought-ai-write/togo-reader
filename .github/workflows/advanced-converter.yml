@@ -1,0 +1,47 @@
+name: Advanced converter trial
+on:
+  pull_request:
+    paths:
+      - 'scripts/benchmark-docling.py'
+      - 'scripts/compare-converters.py'
+      - 'scripts/docling-trial.py'
+      - '.github/workflows/advanced-converter.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install --no-audit --no-fund
+      - run: npm run benchmark:pdf
+      - name: Install CPU-only converter
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchvision==0.23.0
+          python -m pip install docling==2.60.1
+          python -m pip freeze > benchmarks/generated/docling-environment.txt
+      - name: Convert representative digital PDFs
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+        run: python scripts/docling-trial.py --ids prose-0 prose-1 columns-0 illustrated-0 chart-0
+      - run: python scripts/compare-converters.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: advanced-converter-report
+          path: |
+            benchmarks/generated/manifest.json
+            benchmarks/generated/report.json
+            benchmarks/generated/comparison.json
+            benchmarks/generated/docling/
+            benchmarks/generated/docling-environment.txt
+          if-no-files-found: warn

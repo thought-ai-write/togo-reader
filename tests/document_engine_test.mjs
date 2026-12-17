@@ -56,3 +56,13 @@ test('one large space does not classify an ordinary page as two columns',()=>{
   const result=page(item('Opening words',45,720,90,12),item(' ',135,720,200,12),item('continued.',335,720,70,12),item('The next line is ordinary prose.',45,702,220,12));
   assert.equal(result.status,'prose');
 });
+
+test('short map labels within a large figure require original-page fallback',()=>{
+  const result=planIllustratedPage(['Town A'],['paragraph'],[rect(600,600,150,190)],[{x:80,y:110,w:450,h:400}],792);
+  assert.equal(result.sourceRequired,true);
+});
+test('a caption between two nearby figures remains unassigned when ambiguous',()=>{
+  const result=planIllustratedPage(['Figure 1: comparison'],['caption'],[rect(502,502,110,310)],[{x:90,y:80,w:300,h:190},{x:90,y:310,w:300,h:150}],792);
+  assert.equal(result.sourceRequired,false);
+  assert.equal(result.figures.every(x=>x.captionIndex===null),true);
+});
