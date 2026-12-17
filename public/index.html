@@ -25,8 +25,8 @@
 
       <form class="import-bar" id="importForm" autocomplete="off">
         <span class="url-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"/></svg></span>
-        <label class="sr-only" for="bookUrl">Project Gutenberg URL</label>
-        <input id="bookUrl" type="url" spellcheck="false" placeholder="Paste a Project Gutenberg link…" value="">
+        <label class="sr-only" for="bookUrl">Public webpage URL</label>
+        <input id="bookUrl" type="url" spellcheck="false" placeholder="Public webpage URL…" value="">
         <button class="import-button" type="submit" id="importButton"><span class="import-button-text">Fetch book</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
       </form>
 
@@ -53,6 +53,19 @@
     </div>
 
     <div class="layout" id="top">
+      <aside id="unifiedLibrary" class="unified-library" hidden aria-label="Document library">
+        <div class="unified-library-heading"><h2>Library</h2><button type="button" id="unifiedClose" aria-label="Close library">×</button></div>
+        <div class="unified-import-actions"><button type="button" id="unifiedOpenFile">＋ Open file</button><button type="button" id="unifiedPasteButton">Paste text</button></div>
+        <input type="file" id="unifiedFile" accept=".pdf,.txt,.md,.markdown,.docx,.html,.htm,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/html" hidden>
+        <form id="unifiedUrlForm"><label class="sr-only" for="unifiedUrl">Public HTTPS webpage or PDF</label><div class="unified-input-row"><input id="unifiedUrl" type="url" placeholder="Public webpage or PDF URL" required><button type="submit">Open</button></div></form>
+        <p class="unified-import-help">PDF · TXT · Markdown · Word · HTML. Websites must allow browser access.</p>
+        <div id="unifiedPaste" hidden><form id="unifiedPasteForm"><label for="unifiedPasteTitle">Title</label><input id="unifiedPasteTitle" maxlength="240"><label for="unifiedPasteText">Text</label><textarea id="unifiedPasteText" rows="6" required></textarea><button type="submit">Read text</button></form></div>
+        <p id="unifiedLibraryStatus" role="status" aria-live="polite"></p>
+        <label class="sr-only" for="unifiedSearch">Find document</label><input type="search" id="unifiedSearch" placeholder="Find a document">
+        <div class="unified-input-row"><label class="sr-only" for="unifiedFolder">Folder</label><select id="unifiedFolder"><option value="all">All documents</option></select><button type="button" id="unifiedNewFolder" title="Create folder" aria-label="Create folder">＋</button></div>
+        <label class="sr-only" for="unifiedSort">Document order</label><select id="unifiedSort"><option value="manual">Manual order</option><option value="recent">Recently opened</option><option value="title">Title</option></select>
+        <div id="unifiedItemEditor" hidden></div><div id="unifiedLibraryList" class="unified-library-list"></div>
+      </aside>
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-topline"><span>READING DESK</span><button type="button" class="quiet-icon" id="sidebarCollapse" aria-label="Hide sidebar" title="Hide sidebar"><svg viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></svg></button></div>
         <section class="sidebar-book-card">
@@ -67,12 +80,20 @@
         <div class="sidebar-bottom">
           <button class="sidebar-bottom-button" id="bookmarkListOpen" type="button"><svg viewBox="0 0 24 24"><path d="M6 4.5h12v16l-6-3.8-6 3.8z"/></svg><span>Saved places</span><span class="saved-count" id="savedCount">0</span></button>
           <button class="sidebar-bottom-button" id="libraryOpenSecondary" type="button"><svg viewBox="0 0 24 24"><path d="M4.5 5h3v14h-3zM10.5 5h3v14h-3zM16.5 5h3v14h-3z"/></svg><span>My library</span><svg class="side-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
-          <div class="source-note"><span class="source-dot"></span> Text provided by <a href="https://www.gutenberg.org/" target="_blank" rel="noreferrer">Project Gutenberg</a></div>
+          <div class="source-note"><span class="source-dot"></span> Your imported documents</div>
         </div>
       </aside>
 
       <main class="reader-main" id="readerMain">
         <div class="reader-inner">
+          <header class="unified-html-toolbar" aria-label="Reading controls">
+            <button type="button" data-library-toggle aria-label="Toggle document library" aria-expanded="false" title="Library">☰</button>
+            <strong id="unifiedHtmlTitle">Document</strong>
+            <button type="button" id="unifiedHtmlSearch" title="Search" aria-label="Search document">⌕</button>
+            <button type="button" id="unifiedHtmlSave" title="Save reading place" aria-label="Save reading place">♧</button>
+            <button type="button" id="unifiedHtmlSettings" title="Reading appearance" aria-label="Reading appearance">Aa</button>
+            <details><summary title="More options" aria-label="More options">⋯</summary><div class="unified-html-menu"><button type="button" id="unifiedHtmlContents">Contents</button><button type="button" id="unifiedHtmlMarkers">Saved places</button><button type="button" id="unifiedHtmlTools">Reading activity and backup</button></div></details>
+          </header>
           <div class="loading-state" id="loadingState">
             <div class="loading-bookmark"></div><div class="skeleton skeleton-eyebrow"></div><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-author"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div><div class="loading-copy">Open a saved book or import a document.</div>
           </div>
@@ -98,12 +119,12 @@
             <button class="chapter-nav-card next" id="nextChapter" type="button"><span class="nav-overline">NEXT <svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span><span class="nav-chapter-title" id="nextTitle">Next chapter</span></button>
           </div>
 
-          <footer class="reading-footer" id="readingFooter" hidden><div class="footer-ornament">✳</div><p>Make room for a good story.</p><span>FOLIO READER · TEXT VIA PROJECT GUTENBERG</span><a id="sourceLink" href="https://www.gutenberg.org/" target="_blank" rel="noreferrer">View source edition ↗</a></footer>
+          <footer class="reading-footer" id="readingFooter" hidden><div class="footer-ornament">✳</div><p>Make room for a good story.</p><span>FOLIO READER · SOURCE DOCUMENT</span><a id="sourceLink" href="https://www.gutenberg.org/" target="_blank" rel="noreferrer">View source edition ↗</a></footer>
           <div class="error-state" id="errorState" hidden><div class="error-icon"><svg viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4zM12 9v5m0 3h.01"/></svg></div><h2>This book didn’t open</h2><p id="errorMessage">The link could not be fetched.</p><button type="button" class="primary-button" id="retryImport">Try again</button></div>
         </div>
         <section class="pdf-reader-shell" id="pdfReaderShell" hidden aria-label="PDF reader">
           <header class="pdf-document-header reader-first-toolbar" aria-label="Reading controls">
-            <button type="button" class="pdf-tool-button reader-first-library" data-pdf-panel="import" aria-label="Open document library" title="Documents">☰</button>
+            <button type="button" class="pdf-tool-button reader-first-library" data-library-toggle aria-expanded="false" aria-label="Open document library" title="Documents">☰</button>
             <div class="pdf-document-identity"><div class="pdf-document-titles"><h1 id="pdfDocumentTitle">My documents</h1><p id="pdfDocumentMeta" hidden>Open a document to begin</p></div></div>
             <div class="pdf-page-controls"><button type="button" class="pdf-tool-button" id="pdfPreviousPage" aria-label="Previous page" title="Previous page">‹</button><label class="sr-only" for="pdfPageInput">Current page</label><input id="pdfPageInput" class="pdf-page-input" type="number" min="1" value="1" inputmode="numeric"><span class="pdf-page-total">of <strong id="pdfPageTotal">—</strong></span><button type="button" class="pdf-tool-button" id="pdfNextPage" aria-label="Next page" title="Next page">›</button></div>
             <button type="button" class="pdf-tool-button reader-first-text-button" data-pdf-panel="search" aria-label="Search document" title="Search">⌕</button>
@@ -123,12 +144,12 @@
                 <button type="button" data-pdf-panel="language">Listen and follow</button>
                 <button type="button" data-ambient-open>Ambient sound</button>
                 <button type="button" id="readerFirstProgress">Reading activity and backup</button>
-                <button type="button" id="readerFirstLegacy">Legacy HTML books</button>
+                <button type="button" id="readerFirstLegacy" hidden>Legacy HTML books</button>
               </div>
             </details>
           </header>
           <div class="pdf-reading-layout" id="pdfReadingLayout">
-            <div class="pdf-empty-state" id="pdfEmptyState"><div class="pdf-empty-icon">PDF</div><h2>Your reading desk, for PDFs</h2><p>Open a PDF from your device or paste a direct PDF link. Folio saves supported documents on this device so they can be reopened offline.</p><button type="button" class="pdf-primary-button" data-pdf-panel="import">Open a PDF</button></div>
+            <div class="pdf-empty-state" id="pdfEmptyState"><div class="pdf-empty-icon">PDF</div><h2>Your reading library</h2><p>Open a local file or import a public webpage. Your saved documents and reading positions stay on this device.</p><button type="button" class="pdf-primary-button" data-pdf-panel="import">Open a document</button></div>
             <div class="pdf-loading-state" id="pdfLoadingState" hidden><span class="pdf-spinner" aria-hidden="true"></span><strong id="pdfLoadingTitle">Preparing document…</strong><span id="pdfLoadingMessage">This may take a moment for a large file.</span><div class="pdf-loading-progress"><span id="pdfLoadingProgressFill"></span></div></div>
             <div class="pdf-viewport" id="pdfViewport" tabindex="0" aria-label="PDF pages" hidden>
               <div class="pdf-pages" id="pdfPages"></div>
@@ -346,5 +367,6 @@
   <script src="/technical-pdf.js" defer></script>
   <script src="/pwa.js" defer></script>
   <script type="module" src="/pdf-reader.js"></script>
+  <script type="module" src="/unified-library.mjs"></script>
 </body>
 </html>
