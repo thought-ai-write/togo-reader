@@ -4,3 +4,6 @@ node_modules/
 .netlify/
 .env
 .DS_Store
+
+node_modules/
+public/vendor/imports/

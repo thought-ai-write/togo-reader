@@ -6,7 +6,7 @@
   const KEYS = [
     'folio-reading-progress-v1', 'folio-reading-management-v1',
     'folio-settings-v1', 'folio-library-v1', 'folio-bookmarks-v1', 'folio-positions-v1',
-    'folio-pdf-settings-v1', 'folio-pdf-states-v1', 'folio-last-reader-mode-v1', 'folio-last-pdf-id-v1',
+    'folio-pdf-settings-v1', 'folio-pdf-states-v1', 'folio-last-reader-mode-v1', 'folio-last-pdf-id-v1', 'folio-last-html-id-v1', 'folio-unified-library-v1',
     'folio-study-workspaces-v1', 'folio-language-settings-v1', 'folio-language-vocabulary-v1',
     'folio-language-positions-v1'
   ];
@@ -14,7 +14,7 @@
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   let pending = null;
   function setStatus(message) { const node = $('#progressBackupStatus'); if (node) node.textContent = message; }
-  const PLAIN_STRING_KEYS = new Set(['folio-last-reader-mode-v1', 'folio-last-pdf-id-v1']);
+  const PLAIN_STRING_KEYS = new Set(['folio-last-reader-mode-v1', 'folio-last-pdf-id-v1','folio-last-html-id-v1']);
   function readJson(raw, key) { try { return JSON.parse(raw); } catch (_) { if (PLAIN_STRING_KEYS.has(key)) return raw; throw new Error(`Backup entry “${key}” is not valid JSON.`); } }
   function serializeStorageValue(key, value) { return PLAIN_STRING_KEYS.has(key) ? String(value ?? '') : JSON.stringify(value); }
   function buildBackup() {
@@ -162,6 +162,7 @@
     return merged;
   }
   function mergeObject(existing, incoming, key = '') {
+    if(key==='folio-unified-library-v1'){const local=existing||{},other=incoming||{};return {...other,...local,items:{...(other.items||{}),...(local.items||{})},folders:[...new Set([...(Array.isArray(local.folders)?local.folders:[]),...(Array.isArray(other.folders)?other.folders:[])])].filter(x=>typeof x==='string').slice(0,100)};}
     if (key === 'folio-pdf-states-v1') return mergePdfStates(existing || {}, incoming || {});
     if (key === 'folio-study-workspaces-v1') return mergeWorkspaces(existing || {}, incoming || {});
     if (key === 'folio-positions-v1' || key === 'folio-language-positions-v1') return mergePositionMap(existing || {}, incoming || {});

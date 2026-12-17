@@ -153,7 +153,8 @@ function showPdfError(message) {
   setStatus('PDF could not be opened');
 }
 function setPdfMode(active, persistMode = true) {
-  if (active && !document.body.classList.contains('pdf-mode')) sourceHtmlTitle = window.folioHtmlTitle || document.title;
+  if (active && !document.body.classList.contains('pdf-mode')) {window.FolioHtmlLibrary?.savePosition();window.FolioHtmlLibrary?.closePanels();sourceHtmlTitle = window.folioHtmlTitle || document.title;}
+  if(active)document.body.classList.remove('universal-html-mode');
   document.body.classList.toggle('pdf-mode', Boolean(active));
   $('#pdfReaderShell').hidden = !active;
   $('.reader-inner').hidden = Boolean(active);
@@ -304,36 +305,22 @@ async function removePdfRecord(id) {
   }
 }
 async function cachePdfRecord(record) {
-  if (!record?.blob || !record.id || record.size > MAX_SINGLE_CACHE_BYTES) return false;
-  try {
-    const db = await openPdfDb();
-    await new Promise((resolve, reject) => {
-      const transaction = db.transaction(PDF_STORE, 'readwrite');
-      const store = transaction.objectStore(PDF_STORE);
-      const request = store.get(record.id);
-      request.onsuccess = () => {
-        const old = request.result || {};
-        store.put({ ...old, ...record, blob: record.blob, lastOpenedAt: Date.now(), addedAt: old.addedAt || record.addedAt || Date.now() });
+  if(!record?.blob||!record.id||record.size>MAX_SINGLE_CACHE_BYTES)return false;
+  try{
+    const db=await openPdfDb();
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction(PDF_STORE,'readwrite'),store=tx.objectStore(PDF_STORE);
+      const request=store.getAll();
+      request.onsuccess=()=>{
+        const records=request.result||[],other=records.filter(x=>x.id!==record.id),old=records.find(x=>x.id===record.id)||{};
+        // Never evict existing documents or their reading states to open another file.
+        if(other.length+1>MAX_CACHE_DOCUMENTS||other.reduce((sum,x)=>sum+(x.size||0),0)+record.size>MAX_CACHE_BYTES){tx.abort();return;}
+        store.put({...old,...record,blob:record.blob,lastOpenedAt:Date.now(),addedAt:old.addedAt||record.addedAt||Date.now()});
       };
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error || new Error('Local PDF storage is full.'));
-      transaction.onabort = () => reject(transaction.error || new Error('Local PDF storage is full.'));
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error('Local PDF storage is full.'));tx.onabort=()=>reject(tx.error||new Error('Local PDF storage is full.'));
     });
-    const records = await listPdfRecords();
-    let total = records.reduce((sum, item) => sum + (item.size || 0), 0);
-    let count = records.length;
-    const removable = records.filter(item => item.id !== record.id).sort((a, b) => (a.lastOpenedAt || 0) - (b.lastOpenedAt || 0));
-    for (const item of removable) {
-      if (count <= MAX_CACHE_DOCUMENTS && total <= MAX_CACHE_BYTES) break;
-      await removePdfRecord(item.id);
-      count -= 1;
-      total -= item.size || 0;
-    }
     return true;
-  } catch (error) {
-    console.warn('Folio could not cache this PDF:', error?.message || error);
-    return false;
-  }
+  }catch(error){console.warn('Could not save PDF:',error?.message||error);return false;}
 }
 async function touchPdfRecord(id) {
   if (!id) return;
@@ -372,7 +359,7 @@ function persistPdfState() {
   };
   const bounded = Object.entries(states).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0)).slice(0, 40);
   writeLocal(PDF_STATES_KEY, Object.fromEntries(bounded));
-  try { localStorage.setItem(LAST_PDF_KEY, currentRecord.id); } catch (_) { /* storage is optional */ }
+  if(pdfCacheAvailable)try { localStorage.setItem(LAST_PDF_KEY, currentRecord.id); } catch (_) { /* storage is optional */ }
 }
 function queuePositionSave() {
   if (positionSaveTimer) clearTimeout(positionSaveTimer);
@@ -1855,6 +1842,7 @@ function deleteBookmark(index) {
   renderPanel('saved');
 }
 function openPdfPanel(name = 'import') {
+  if(name==='import'&&window.FolioImport){closePdfPanel();window.FolioImport.openLibrary();return;}
   if (activePanel === 'discover' && name !== 'discover' && pdfSkimBuildPromise) { pdfSkimBuildToken++; pdfSkimBuildPromise = null; }
   activePanel = name;
   $('#pdfPanelBackdrop').dataset.readerPanel = name;
@@ -2301,11 +2289,13 @@ async function openPdfBlob(blob, metadata = {}) {
       try { localStorage.setItem(LAST_PDF_KEY, id); localStorage.setItem(LAST_MODE_KEY, 'pdf'); } catch (_) { /* optional */ }
       void touchPdfRecord(id);
     } else {
-      try { localStorage.setItem(LAST_MODE_KEY, 'html'); } catch (_) { /* optional */ }
-      notify('PDF opened, but could not be saved for offline reopening.');
+      try { localStorage.setItem(LAST_MODE_KEY, 'pdf'); } catch (_) { /* optional */ }
+      notify('PDF opened for this session. Local storage is full or unavailable; keep the original file.');
     }
     document.title = `${name.replace(/\.pdf$/i, '') || 'PDF'} — Folio Reader`;
+    window.dispatchEvent(new CustomEvent('folio:library-changed'));
     queuePositionSave();
+    return true;
   } catch (error) {
     if (generation !== openGeneration) return;
     console.error('Folio PDF open failed:', error?.message || error);
@@ -2313,11 +2303,10 @@ async function openPdfBlob(blob, metadata = {}) {
   }
 }
 async function loadCachedPdf(id) {
-  setPdfMode(true, false);
   try {
     const record = await getPdfRecord(id);
     if (!record?.blob) throw new Error('The saved PDF is no longer available in local storage.');
-    await openPdfBlob(record.blob, { ...record, cached: true });
+    return await openPdfBlob(record.blob, { ...record, cached: true });
   } catch (error) {
     setPdfMode(true, false);
     showPdfError(`${error?.message || 'The saved PDF could not be reopened.'} Open it again from your device or import its link.`);
@@ -2326,7 +2315,7 @@ async function loadCachedPdf(id) {
 async function handleSelectedFile(file) {
   if (!file) return;
   closePdfPanel();
-  try { await openPdfBlob(file, { name: file.name, sourceUrl: '' }); }
+  try { return await openPdfBlob(file, { name: file.name, sourceUrl: '' }); }
   catch (error) { showPdfError(error?.message || 'The selected file could not be opened.'); }
 }
 async function handleRemoteUrl(raw) {
@@ -2334,13 +2323,14 @@ async function handleRemoteUrl(raw) {
   const progress = $('#pdfImportProgress');
   if (progress) progress.hidden = false;
   try {
+    persistPdfState();
     setPdfMode(true, false);
     setLoading(true, 'Downloading PDF…', 'Checking the remote address.', 4);
     $('#pdfViewport').hidden = true;
     const fetched = await fetchPdfUrl(raw);
     if (messageNode) messageNode.textContent = `Downloaded ${formatBytes(fetched.blob.size)}. Opening…`;
     closePdfPanel();
-    await openPdfBlob(fetched.blob, fetched);
+    return await openPdfBlob(fetched.blob, fetched);
   } catch (error) {
     if (messageNode) messageNode.textContent = error?.message || 'Could not fetch the PDF.';
     setPdfMode(true, false);
@@ -2445,7 +2435,7 @@ function bindEvents() {
   $('#readerFirstHistory').addEventListener('click',()=>openPdfPanel('history'));
   document.addEventListener('click',event=>{const target=event.target.closest('[data-reading-history]');if(target)moveReadingHistory(Number(target.dataset.readingHistory));});
   $('#readerFirstProgress').addEventListener('click', () => $('#progressOpen').click());
-  $('#readerFirstLegacy').addEventListener('click', () => { if (pdfDocument) persistPdfState(); setPdfMode(false); $('#libraryOpen').click(); });
+  $('#readerFirstLegacy').addEventListener('click', () => window.FolioImport?.openLibrary());
   $('#pdfOpenButton').addEventListener('click', () => openPdfPanel('import'));
   $('#pdfPanelClose').addEventListener('click', closePdfPanel);
   $('#pdfPanelBackdrop').addEventListener('click', event => { if (event.target === $('#pdfPanelBackdrop')) closePdfPanel(); });
@@ -2720,6 +2710,14 @@ function createPdfMobileDock() {
   document.querySelector('.app-frame').appendChild(nav);
 }
 
+window.FolioPDFLibrary={
+  async list(){return (await listPdfRecords()).map(({id,name,addedAt,lastOpenedAt})=>({id,name,addedAt,lastOpenedAt,page:readPdfState(id).page}));},
+  async open(id){return Boolean(await loadCachedPdf(id));},
+  async openFile(file){return Boolean(await handleSelectedFile(file));},
+  async openUrl(url){return Boolean(await handleRemoteUrl(url));},
+  async remove(id){if(currentRecord?.id===id){if(positionSaveTimer)clearTimeout(positionSaveTimer);positionSaveTimer=0;currentRecord=null;currentBlob=null;clearPageObservers();$('#pdfViewport').hidden=true;$('#pdfEmptyState').hidden=false;}await removePdfRecord(id);window.dispatchEvent(new CustomEvent('folio:library-changed'));},
+  leave(){if(document.body.classList.contains('pdf-mode')){persistPdfState();closePdfPanel();setPdfMode(false);openGeneration++;navigationGeneration++;extractionGeneration++;pendingResume=null;restoringAnchor=false;clearPageObservers();figureObserver?.disconnect();figureObserver=null;}}
+};
 createPdfMobileDock();
 pdfSelectionToolbar = document.createElement('div');
 pdfSelectionToolbar.className = 'pdf-selection-toolbar';
