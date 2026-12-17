@@ -506,7 +506,7 @@
       setImportStatus(stored?'Saved on this device':'Session copy · storage unavailable');
       window.dispatchEvent(new CustomEvent('folio:library-changed'));
       return book;
-    }catch(error){if(requestId===loadGeneration)toast(error?.message||'Could not open document.',false);return null;}
+    }catch(error){if(requestId===loadGeneration){window.FolioHtmlLibrary.lastError=error?.message||'Could not open document.';toast(window.FolioHtmlLibrary.lastError,false);}return null;}
     finally{if(requestId===loadGeneration){restoringHtmlPosition=false;isLoading=false;setImportBusy(false);lastPositionWrite=0;updateProgress();}}
   }
 
@@ -869,7 +869,7 @@
       saved: Boolean(existing?.saved),
       format:newBook.format || 'html', localImport:Boolean(newBook.localImport)
     };
-    const next = [entry, ...items.filter(item => item.url !== newBook.sourceUrl)].slice(0, 30);
+    const next = [entry, ...items.filter(item => item.url !== newBook.sourceUrl)].slice(0, 100);
     save(STORAGE.library, next);
   }
 
@@ -882,7 +882,7 @@
     let items = getLibrary();
     const entry = items.find(item => item.url === book.sourceUrl) || { url: book.sourceUrl, title: book.title, author: book.author || '', wordCount: book.wordCount || 0, openedAt: Date.now() };
     entry.saved = !entry.saved;
-    items = [entry, ...items.filter(item => item.url !== book.sourceUrl)].slice(0, 30);
+    items = [entry, ...items.filter(item => item.url !== book.sourceUrl)].slice(0, 100);
     save(STORAGE.library, items);
     $('#saveBookButton').classList.toggle('saved', entry.saved);
     $('#saveBookButton').querySelector('span').textContent = entry.saved ? 'Saved to library' : 'Save to library';
@@ -1071,11 +1071,11 @@
     });
     document.addEventListener('keydown', event => { if (event.key === 'Escape') setFeatureMenuOpen(false); });
     $('#searchOpen').addEventListener('click', () => openModal('search'));
-    $('#libraryOpen').addEventListener('click', () => openModal('library'));
+    $('#libraryOpen').addEventListener('click', () => window.FolioImport ? window.FolioImport.openLibrary() : openModal('library'));
     $('#progressOpen').addEventListener('click', () => openModal('progress'));
     $('#studyDeskOpen').addEventListener('click', () => window.FolioStudyDesk?.open() || openModal('study'));
     $('#studyDeskInline').addEventListener('click', () => window.FolioStudyDesk?.open() || openModal('study')); 
-    $('#libraryOpenSecondary').addEventListener('click', () => openModal('library'));
+    $('#libraryOpenSecondary').addEventListener('click', () => window.FolioImport ? window.FolioImport.openLibrary() : openModal('library'));
     $('#sidebarCollapse').addEventListener('click', () => {
       document.body.classList.add('sidebar-hidden');
       $('#sidebarRestore').hidden = false;
@@ -1238,7 +1238,7 @@
     try { lastMode = localStorage.getItem('folio-last-reader-mode-v1') || 'pdf'; } catch (_) { /* default mode */ }
     $('#loadingState').hidden = true;
     // Do not fetch a default Gutenberg book on startup. Existing HTML books remain in the library.
-    if (lastMode === 'html') {let last='';try{last=localStorage.getItem(LAST_HTML_KEY)||'';}catch{}if(last)void loadBook(last,{keepPosition:true,cachedOnly:true});else window.addEventListener('DOMContentLoaded',()=>window.FolioImport?.openLibrary(),{once:true});}
+    if (lastMode === 'html') {let last='';try{last=localStorage.getItem(LAST_HTML_KEY)||'';}catch{}document.body.classList.add('universal-html-mode');if(last)void loadBook(last,{keepPosition:true,cachedOnly:true}).then(opened=>{if(!opened)window.FolioImport?.openLibrary();});else window.addEventListener('DOMContentLoaded',()=>window.FolioImport?.openLibrary(),{once:true});}
   }
 
   // Small stable bridge for the research desk. It exposes navigation and current-document
