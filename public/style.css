@@ -1239,3 +1239,9 @@ body.universal-html-mode.html-reader-immersive.html-book-mode .unified-html-tool
 body.universal-html-mode.html-reader-immersive.html-book-mode .unified-html-toolbar>:not(.html-book-turns){display:none!important}
 body.universal-html-mode.html-reader-immersive.html-book-mode .reading-column{padding-bottom:60px}
 @media(max-width:480px){.html-book-turns{gap:0}#htmlBookCounter{font-size:9px}.html-book-turns button{min-width:25px;padding:3px 4px}.unified-html-toolbar{gap:2px;padding-inline:4px}.unified-html-toolbar>button,.unified-html-toolbar>details>summary{padding:5px;min-width:28px}}
+
+/* Override mobile's ID-specific reading width in paged mode. */
+body.universal-html-mode.html-book-mode #readingContent.reading-column{width:var(--html-book-width,100%);max-width:none;margin:0;padding-inline:var(--html-book-side,18px)}
+body.universal-html-mode.html-book-mode #htmlBookViewport{height:0;width:100%;min-width:0;flex:1 1 0}
+body.universal-html-mode.html-book-mode #readingContent.reading-column > *{max-width:100%}
+body.universal-html-mode.html-book-mode #htmlBookViewport[aria-busy="true"]{cursor:progress}
