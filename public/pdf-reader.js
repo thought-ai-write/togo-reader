@@ -1,5 +1,5 @@
 import { assessOcrResult } from './document-quality.mjs';
-import { normalizeAnchor, resolveTextOffset, screenTurnTop, recordJump, traverseJump } from './reading-navigation.mjs';
+import { normalizeAnchor, resolveTextOffset, lineAwareTurn, recordJump, traverseJump } from './reading-navigation.mjs';
 import { buildProsePage, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions } from './document-engine.mjs';
 /* Folio PDF Reader — lazy PDF.js loading, page rendering, local cache and reflow mode. */
 const PDFJS_ASSET = '/vendor/pdfjs/';
@@ -887,12 +887,40 @@ function moveReadingHistory(direction){
   if(!result.target)return;
   jumpHistory=result.history;closePdfPanel();void restoreReadingAnchor(result.target).catch(()=>notify('Could not restore this reading position. Use the original page field to jump back.'));
 }
+function visibleReadingBoxes(viewport){
+  const frame=viewport.getBoundingClientRect(),host=$('#pdfReflowContent'),sections=new Set();
+  for(let n=Math.max(1,currentPage-3);n<=Math.min(pdfDocument.numPages,currentPage+3);n++){
+    const section=host.querySelector('.pdf-reflow-page[data-page="'+n+'"]');if(section)sections.add(section);
+  }
+  // Sampling also covers long source pages whose first paragraph is offscreen.
+  for(const y of [.04,.25,.5,.75,.96])for(const x of [.3,.5,.7]){
+    const hit=document.elementFromPoint(frame.left+frame.width*x,frame.top+frame.height*y);
+    const section=hit?.closest('.pdf-reflow-page');if(section&&host.contains(section))sections.add(section);
+  }
+  const boxes=[],origin=viewport.scrollTop-frame.top-viewport.clientTop;
+  const near=r=>r.height>0&&r.bottom>=frame.top-frame.height*1.2&&r.top<=frame.bottom+frame.height*1.2;
+  for(const section of sections){
+    for(const figure of section.querySelectorAll('.pdf-reading-figure,.pdf-inline-original-wrap')){
+      const r=figure.getBoundingClientRect();if(near(r))boxes.push({top:r.top+origin,bottom:r.bottom+origin,kind:'figure'});
+    }
+    for(const para of section.querySelectorAll('.pdf-reflow-paragraph')){
+      if(para.closest('figure')||!near(para.getBoundingClientRect()))continue;
+      // Each Range rectangle corresponds to actual text layout; exclude navigation
+      // buttons and preserve annotation spans without measuring each character.
+      for(const node of paragraphTextNodes(para)){
+        if(!node.length||!node.textContent.trim())continue;
+        const range=document.createRange();range.selectNodeContents(node);
+        for(const rect of range.getClientRects())if(near(rect))boxes.push({top:rect.top+origin,bottom:rect.bottom+origin,kind:'line'});
+      }
+    }
+  }
+  return boxes;
+}
 function turnReadingScreen(direction){
   if(!pdfDocument)return;
   if(!readingReflow()||!pdfSettings.pageTurns){jumpToPage(currentPage+direction);return;}
   const viewport=$('#pdfViewport');
-  const lineHeight=Number.parseFloat(getComputedStyle($('#pdfReflowContent')).lineHeight)||30;
-  const top=screenTurnTop(viewport.scrollTop,viewport.clientHeight,viewport.scrollHeight-viewport.clientHeight,direction,lineHeight);
+  const top=lineAwareTurn(viewport.scrollTop,viewport.clientHeight,viewport.scrollHeight-viewport.clientHeight,direction,visibleReadingBoxes(viewport));
   viewport.scrollTo({top,behavior:'auto'});queuePositionSave();
 }
 function goToPage(pageNumber, smooth = true) {
@@ -1388,6 +1416,7 @@ async function ensureReflowPage(pageNumber) {
           message.className = 'pdf-reflow-pending pdf-reflow-error';
           message.textContent = `Could not extract page ${page}. Switch to the original layout and back to retry.`;
           target.appendChild(message);
+          appendReadingFigure(target,page,null);
           if (reflowLazyObserver) { try { reflowLazyObserver.unobserve(target); } catch (_) { /* observer may have disconnected */ } }
           if (reflowObserver) observeReflowAnchor(target);
         }
@@ -2126,7 +2155,7 @@ function renderPanel(name, preloadedRecords = null) {
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfTextWidth">Reflow text width</label><output id="pdfTextWidthOut">${pdfSettings.textWidth}px</output></div><input id="pdfTextWidth" type="range" min="320" max="1000" step="20" value="${pdfSettings.textWidth}" data-pdf-setting="textWidth"></div>
       <div class="pdf-setting-row"><label for="pdfTextAlign">Text alignment</label><select id="pdfTextAlign" data-pdf-setting="textAlign"><option value="left" ${pdfSettings.textAlign==='left'?'selected':''}>Left</option><option value="justify" ${pdfSettings.textAlign==='justify'?'selected':''}>Justified</option></select></div>
       <div class="pdf-setting-row"><label for="pdfParagraphSpacing">Paragraph spacing</label><select id="pdfParagraphSpacing" data-pdf-setting="paragraphSpacing"><option value="0.7" ${pdfSettings.paragraphSpacing<0.9?'selected':''}>Compact</option><option value="1.15" ${pdfSettings.paragraphSpacing>=0.9&&pdfSettings.paragraphSpacing<1.5?'selected':''}>Comfortable</option><option value="1.8" ${pdfSettings.paragraphSpacing>=1.5?'selected':''}>Spacious</option></select></div>
-      <div class="pdf-setting-row"><label for="pdfPageTurns">Reading navigation</label><select id="pdfPageTurns" data-pdf-setting="pageTurns"><option value="screen" ${pdfSettings.pageTurns?'selected':''}>Screen-sized turns</option><option value="source" ${!pdfSettings.pageTurns?'selected':''}>Original PDF page jumps</option></select></div>
+      <div class="pdf-setting-row"><label for="pdfPageTurns">Reading navigation</label><select id="pdfPageTurns" data-pdf-setting="pageTurns"><option value="screen" ${pdfSettings.pageTurns?'selected':''}>Line-aware book turns</option><option value="source" ${!pdfSettings.pageTurns?'selected':''}>Original PDF page jumps</option></select></div>
       <div class="pdf-setting-row"><label for="pdfReadingMargins">Page margins</label><select id="pdfReadingMargins" data-pdf-setting="readingMargins">${['narrow','normal','wide'].map(v=>`<option value="${v}" ${pdfSettings.readingMargins===v?'selected':''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></div>
       <div class="pdf-setting-row"><label>Reset this document</label><button class="pdf-secondary-button" type="button" id="pdfResetSettings">Reset reading settings</button></div><div class="pdf-panel-note">Font and typography settings affect Smart Reading and Reflow Text. Original PDF pages retain their original layout. Most choices use fonts installed on your device, so the exact appearance can vary between platforms.</div>`;
   } else if (name === 'search') {
