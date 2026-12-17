@@ -1,10 +1,12 @@
+import { assessTextQuality } from './document-quality.mjs';
 function median(values){const a=values.filter(Number.isFinite).sort((a,b)=>a-b);return a.length?(a[Math.floor((a.length-1)/2)]+a[Math.ceil((a.length-1)/2)])/2:0}
 
 function joinWrappedLine(a,b){if(!a)return b;if(!b)return a;return a.endsWith('\u00ad')?a.slice(0,-1)+b:/[-\u2010\u2011]$/u.test(a)?a+b:a+' '+b}
 
 function buildProsePage(content,width=612,height=792){
   const items=(content?.items||[]).map((item,index)=>({...item,sourceIndex:index})).filter(i=>typeof i.str==='string'&&i.str.length&&(Array.isArray(i.transform)||ArrayBuffer.isView(i.transform)));
-  if(!items.some(i=>i.str.trim()))return {status:'source',reason:'no selectable text'};
+  const quality=assessTextQuality(items);
+  if(!quality.ok)return {status:'source',reason:quality.reason};
   if(items.some(i=>i.dir==='rtl'||i.dir==='ttb'||Math.abs(i.transform[1])>Math.abs(i.transform[0])*.25||Math.abs(i.transform[2])>Math.abs(i.transform[3])*.25))return {status:'legacy',reason:'non-horizontal or RTL text'};
   const fragments=items.map(i=>({index:i.sourceIndex,text:i.str,x:i.transform[4],y:i.transform[5],w:Number(i.width)||0,size:Math.max(1,Math.abs(i.transform[3])||Number(i.height)||10)})).filter(i=>Number.isFinite(i.x)&&Number.isFinite(i.y));
   const bodySize=median(fragments.filter(i=>i.text.trim()).map(i=>i.size))||10;
@@ -66,7 +68,7 @@ function planIllustratedPage(paragraphs, kinds, bounds, regions, pageHeight) {
     if(!b||![b.top,b.bottom,b.left,b.right,b.fontSize].every(Number.isFinite))return null;
     return {index,text,kind:kinds?.[index],x:b.left,y:pageHeight-b.top-b.fontSize*.8,w:b.right-b.left,h:b.top-b.bottom+b.fontSize};
   }).filter(Boolean);
-  if(rows.length!==paragraphs.length)return {figures:entries,sourceRequired:false,reason:'missing geometry'};
+  if(rows.length!==paragraphs.length)return {figures:entries,sourceRequired:true,reason:'missing geometry'};
   const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
   const xOverlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x));
   const used=new Set();
@@ -87,7 +89,7 @@ function planIllustratedPage(paragraphs, kinds, bounds, regions, pageHeight) {
     fig.beforeIndex=following?.index??paragraphs.length;
     if(fig.captionIndex!==null)fig.beforeIndex=Math.min(fig.beforeIndex,fig.captionIndex);
   }
-  return {figures:entries,sourceRequired:false};
+  return {figures:entries.sort((a,b)=>a.beforeIndex-b.beforeIndex||a.y-b.y||a.x-b.x),sourceRequired:false};
 }
 
 function clusterVectorRegions(paths,width,height){
