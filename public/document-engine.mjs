@@ -3,10 +3,10 @@ function median(values){const a=values.filter(Number.isFinite).sort((a,b)=>a-b);
 function joinWrappedLine(a,b){if(!a)return b;if(!b)return a;return a.endsWith('\u00ad')?a.slice(0,-1)+b:/[-\u2010\u2011]$/u.test(a)?a+b:a+' '+b}
 
 function buildProsePage(content,width=612,height=792){
-  const items=(content?.items||[]).filter(i=>typeof i.str==='string'&&i.str.length&&Array.isArray(i.transform));
+  const items=(content?.items||[]).map((item,index)=>({...item,sourceIndex:index})).filter(i=>typeof i.str==='string'&&i.str.length&&(Array.isArray(i.transform)||ArrayBuffer.isView(i.transform)));
   if(!items.some(i=>i.str.trim()))return {status:'source',reason:'no selectable text'};
   if(items.some(i=>i.dir==='rtl'||i.dir==='ttb'||Math.abs(i.transform[1])>Math.abs(i.transform[0])*.25||Math.abs(i.transform[2])>Math.abs(i.transform[3])*.25))return {status:'legacy',reason:'non-horizontal or RTL text'};
-  const fragments=items.map((i,index)=>({index,text:i.str,x:i.transform[4],y:i.transform[5],w:Number(i.width)||0,size:Math.max(1,Math.abs(i.transform[3])||Number(i.height)||10)})).filter(i=>Number.isFinite(i.x)&&Number.isFinite(i.y));
+  const fragments=items.map(i=>({index:i.sourceIndex,text:i.str,x:i.transform[4],y:i.transform[5],w:Number(i.width)||0,size:Math.max(1,Math.abs(i.transform[3])||Number(i.height)||10)})).filter(i=>Number.isFinite(i.x)&&Number.isFinite(i.y));
   const bodySize=median(fragments.filter(i=>i.text.trim()).map(i=>i.size))||10;
   const bad=fragments.map(i=>i.text).join('').match(/[\uFFFD\uE000-\uF8FF]/gu)||[];
   if(bad.length>=3 && bad.length/fragments.map(i=>i.text).join('').length>.025)return {status:'source',reason:'unreliable character encoding'};
