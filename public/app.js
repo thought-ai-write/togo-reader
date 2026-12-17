@@ -20,7 +20,7 @@
   const fontStacks = {
     serif: 'Georgia, "Times New Roman", serif',
     bookerly: 'Bookerly, "Palatino Linotype", "Book Antiqua", Georgia, serif',
-    literata: 'Literata, "Iowan Old Style", "Palatino Linotype", Georgia, serif',
+    literata: '"Literata Variable", Literata, "Iowan Old Style", "Palatino Linotype", Georgia, serif',
     palatino: '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif',
     charter: 'Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif',
     sans: 'Arial, Helvetica, sans-serif',
