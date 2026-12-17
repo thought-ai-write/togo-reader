@@ -77,8 +77,11 @@ def main():
                 page.locator("#pdfNextPage").click()
                 page.wait_for_function("document.querySelector('#pdfViewport').scrollLeft > 100")
                 page.wait_for_function("""() => {const id=localStorage.getItem('folio-last-pdf-id-v1');const state=JSON.parse(localStorage.getItem('folio-pdf-states-v1')||'{}')[id];return state?.readingAnchor?.kind==='text' && state.readingAnchor.offset>0;}""")
+                saved_column = page.locator("#pdfViewport").evaluate("(el) => Math.round(el.scrollLeft/el.clientWidth)")
+                page.wait_for_function("""() => {const id=localStorage.getItem('folio-last-pdf-id-v1');const state=JSON.parse(localStorage.getItem('folio-pdf-states-v1')||'{}')[id];return state?.readingAnchor?.bookPosition?.column>0;}""")
                 page.reload(wait_until="domcontentloaded")
                 page.wait_for_function("document.querySelector('#pdfViewport').classList.contains('pdf-book-active') && document.querySelector('#pdfViewport').getAttribute('aria-busy') !== 'true' && document.querySelector('#pdfViewport').scrollLeft > 100")
+                assert page.locator("#pdfViewport").evaluate("(el) => Math.round(el.scrollLeft/el.clientWidth)") == saved_column
                 page.locator("#pdfPreviousPage").click()
                 page.wait_for_function("document.querySelector('#pdfViewport').scrollLeft < 100")
                 page.locator("#readerFirstMenu summary").click()
