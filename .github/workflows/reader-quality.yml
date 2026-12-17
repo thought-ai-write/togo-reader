@@ -1,0 +1,29 @@
+name: Reader quality
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:imports
+      - run: npm run check
+      - run: node --test tests/document_engine_test.mjs tests/reading_navigation_test.mjs tests/document_quality_test.mjs tests/import_model_test.mjs tests/pdf_reader_smoke_test.mjs
+      - run: npm run benchmark:pdf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reader-pdf-benchmark
+          path: benchmarks/generated/
+          if-no-files-found: ignore
