@@ -1,3 +1,4 @@
+import { assessOcrResult } from './document-quality.mjs';
 import { normalizeAnchor, resolveTextOffset, screenTurnTop, recordJump, traverseJump } from './reading-navigation.mjs';
 import { buildProsePage, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions } from './document-engine.mjs';
 /* Folio PDF Reader — lazy PDF.js loading, page rendering, local cache and reflow mode. */
@@ -269,7 +270,7 @@ async function cachePdfText(id, blocks) {
     const db = await openPdfDb();
     await new Promise((resolve, reject) => {
       const transaction = db.transaction(PDF_TEXT_STORE, 'readwrite');
-      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 6, blocks, cachedAt: Date.now(), chars: serialized.length });
+      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 7, blocks, cachedAt: Date.now(), chars: serialized.length });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error || new Error('Could not cache extracted text.'));
       transaction.onabort = () => reject(transaction.error || new Error('Could not cache extracted text.'));
@@ -1291,7 +1292,7 @@ async function extractPageText(pageNumber) {
   const visuals = plan.figures;
   if(!hasAnchors && (plan.sourceRequired || visualInfo.unsupportedArtwork)) sourceRequired=true;
   const vectorHeavy = visualInfo.vectorPaints >= 35 && !visuals.length && !hasAnchors;
-  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: plan.reason || structured?.reason || '', engineVersion: 6, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
+  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: plan.reason || structured?.reason || '', engineVersion: 7, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
   textByPage.set(pageNumber, value);
   // Keep the in-memory extraction cache bounded. Complete text may be stored separately in IndexedDB.
   if (textByPage.size > 120) {
@@ -1403,9 +1404,9 @@ async function buildReflowText() {
   try {
     const cached = await getPdfTextCache(currentRecord.id);
     if (generation !== extractionGeneration || !pdfDocument) return;
-    if ([3,4,5,6].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
+    if ([3,4,5,6,7].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
       const anchoredPages = new Set((currentPdfState().annotations || []).map(a=>a.page));
-      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 6 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
+      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 7 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
       textByPage = new Map(textBlocks.filter(block => !block.pending).map(block => [block.page, block]));
       renderReflowBlocks(); observeReflowPages(); goToPage(pendingResume?.page || currentPage, false); resumeAfterPreparation();
       setStatus(textBlocks.some(block => block.pending) ? 'Saved page text restored · new pages prepare as you read' : 'Reading text restored from local cache');
@@ -1473,7 +1474,7 @@ let inlinePreviewGeneration = 0;
 async function toggleInlineSource(section, pageNumber, trigger) {
   const existing = section.querySelector('.pdf-inline-original-wrap');
   const token = ++inlinePreviewGeneration;
-  for (const old of $('.pdf-inline-original-wrap')) old.remove();
+  for (const old of $$('.pdf-inline-original-wrap')) old.remove();
   if (existing) return;
   if (!pdfDocument) return;
   const sourceDoc = pdfDocument;
@@ -1576,11 +1577,12 @@ function renderReflowPageContent(section, block) {
     const actions = document.createElement('div'); actions.className = 'pdf-fallback-actions';
     const original = document.createElement('button'); original.type = 'button'; original.className = 'pdf-primary-button'; original.dataset.pdfShowOriginalPage = String(block.page); original.textContent = 'Show original inline';
     const ocr = document.createElement('button'); ocr.type = 'button'; ocr.className = 'pdf-secondary-button'; ocr.dataset.pdfOcrPage = String(block.page); ocr.textContent = block.text ? 'OCR this page' : 'Recognize text (OCR)';
-    if (!block.text || block.corruptText || block.sourceReason === 'unreliable character encoding') actions.append(ocr); note.append(strong, paragraph, actions); section.appendChild(note);
+    if ((!block.text || block.corruptText || ['unreliable character encoding','fragmented character spacing','barcode-like extracted text'].includes(block.sourceReason)) && !(currentPdfState().annotations||[]).some(a=>a.page===block.page)) actions.append(ocr); note.append(strong, paragraph, actions); section.appendChild(note);
     appendReadingFigure(section, block.page, null);
     section.dataset.flow = 'block';
   } else {
     section.dataset.flow = 'prose';
+    if(block.ocr){const notice=document.createElement('div');notice.className='pdf-ocr-notice';notice.textContent='OCR transcription · '+(Number.isFinite(block.ocrConfidence)?Math.round(block.ocrConfidence)+'% estimated confidence':'confidence not recorded')+' · verify against original';const view=document.createElement('button');view.type='button';view.dataset.pdfShowOriginalPage=String(block.page);view.textContent='Show original';notice.append(view);section.append(notice);}
     const visuals = (block.visuals || []).slice();
     const captionIndices=new Set(visuals.map(r=>r.captionIndex).filter(Number.isInteger));
     const renderFigure=region=>appendReadingFigure(section,block.page,region,Number.isInteger(region.captionIndex)?block.paragraphs[region.captionIndex]:'',region.captionIndex);
@@ -1764,6 +1766,7 @@ function loadTesseract() {
 async function runOcrPage(pageNumber) {
   const pageNo = Math.round(clamp(pageNumber, 1, pdfDocument?.numPages || 1));
   if (!pdfDocument || !currentRecord || ocrBusyPages.has(pageNo)) return;
+  if((currentPdfState().annotations||[]).some(a=>a.page===pageNo)){notify('OCR would change the text offsets of existing highlights. Original page retained.');return;}
   ocrBusyPages.add(pageNo);
   const generation = openGeneration;
   let worker = null, canvas = null;
@@ -1794,11 +1797,11 @@ async function runOcrPage(pageNumber) {
     });
     const result = await worker.recognize(canvas);
     if (generation !== openGeneration) return;
-    const text = String(result?.data?.text || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').trim();
-    const paragraphs = text.split(/\n\s*\n+/).map(part => part.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
-    const finalParagraphs = paragraphs.length ? paragraphs : text.split(/\n+/).map(part => part.trim()).filter(Boolean);
-    if (!text || !finalParagraphs.length) throw new Error('OCR did not find readable text on this page.');
-    const value = { page: pageNo, paragraphs: finalParagraphs, paragraphKinds: finalParagraphs.map(() => 'paragraph'), text: finalParagraphs.join('\n\n'), layout: 'ocr', complex: false, reason: '', ocr: true, pending: false };
+    const assessed=assessOcrResult(result?.data);
+    if(!assessed.accepted)throw new Error('OCR did not meet the minimum confidence check. Original page retained: '+assessed.reason);
+    if((currentPdfState().annotations||[]).some(a=>a.page===pageNo))throw new Error('Existing highlights prevent replacing this page text.');
+    const finalParagraphs=assessed.paragraphs;
+    const value = {page:pageNo,paragraphs:finalParagraphs,paragraphKinds:finalParagraphs.map(()=> 'paragraph'),text:finalParagraphs.join('\n\n'),layout:'ocr',complex:false,reason:'',ocr:true,ocrConfidence:assessed.confidence,pending:false};
     textByPage.set(pageNo, value);
     const index = textBlocks.findIndex(block => block.page === pageNo);
     if (index >= 0) textBlocks[index] = value;
@@ -1806,7 +1809,7 @@ async function runOcrPage(pageNumber) {
     await cacheTextBlocksIfComplete();
     if (textBlocks.some(block => !block || block.pending)) await cachePdfText(currentRecord.id, textBlocks);
     if (['reflow', 'smart'].includes(viewMode)) { refreshReflowPage(pageNo); observeReflowPages(); goToPage(pageNo, false); }
-    notify(`Text recognized on page ${pageNo}. OCR text is saved on this device.`);
+    notify(`OCR page ${pageNo} · estimated confidence ${Math.round(assessed.confidence)}%. Verify against the original.`);
   } catch (error) {
     notify(error?.message || 'OCR failed for this page.');
   } finally {
@@ -2010,7 +2013,7 @@ async function buildPdfSkimGuide() {
     const fallback = [];
     try {
       const cachedText = await getPdfTextCache(recordId).catch(() => null);
-      if ([3,4,5,6].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
+      if ([3,4,5,6,7].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
         cachedText.blocks.forEach((block, index) => { if (block && !block.pending && block.page) textByPage.set(block.page, block); else if (index < numPages) { /* this page will be extracted on demand */ } });
       }
       if (outlineEntries.filter(item => item.page > 0).length) {
