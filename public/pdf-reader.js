@@ -790,6 +790,7 @@ let reflowJumpToken = 0;
 function readingReflow(){return ['reflow','smart'].includes(viewMode);}
 function updateReadingControls(){
   const turns=readingReflow()&&pdfSettings.pageTurns;
+  const screenSetting=$('#pdfPageTurns');if(screenSetting)screenSetting.disabled=pdfSettings.bookLayout;
   for(const [id,direction] of [['pdfPreviousPage','Previous'],['pdfNextPage','Next']]){
     const button=$('#'+id);if(button){const label=direction+(readingReflow()&&pdfSettings.bookLayout?' book page':turns?' screen':' PDF page');button.title=label;button.setAttribute('aria-label',label);}
   }
@@ -1054,7 +1055,7 @@ function visibleReadingBoxes(viewport){
 }
 function turnReadingScreen(direction){
   if(!pdfDocument)return;
-  if(wantsBook()){void turnBookPage(direction);return;}
+  if(wantsBook()){void turnBookPage(direction).catch(()=>notify('Book page could not be prepared.'));return;}
   if(!readingReflow()||!pdfSettings.pageTurns){jumpToPage(currentPage+direction);return;}
   const viewport=$('#pdfViewport');
   const top=lineAwareTurn(viewport.scrollTop,viewport.clientHeight,viewport.scrollHeight-viewport.clientHeight,direction,visibleReadingBoxes(viewport));
@@ -2338,7 +2339,7 @@ function renderPanel(name, preloadedRecords = null) {
       <div class="pdf-setting-row"><label for="pdfTextAlign">Text alignment</label><select id="pdfTextAlign" data-pdf-setting="textAlign"><option value="left" ${pdfSettings.textAlign==='left'?'selected':''}>Left</option><option value="justify" ${pdfSettings.textAlign==='justify'?'selected':''}>Justified</option></select></div>
       <div class="pdf-setting-row"><label for="pdfParagraphSpacing">Paragraph spacing</label><select id="pdfParagraphSpacing" data-pdf-setting="paragraphSpacing"><option value="0.7" ${pdfSettings.paragraphSpacing<0.9?'selected':''}>Compact</option><option value="1.15" ${pdfSettings.paragraphSpacing>=0.9&&pdfSettings.paragraphSpacing<1.5?'selected':''}>Comfortable</option><option value="1.8" ${pdfSettings.paragraphSpacing>=1.5?'selected':''}>Spacious</option></select></div>
       <div class="pdf-setting-row"><label for="pdfBookLayout">Reading layout</label><select id="pdfBookLayout" data-pdf-setting="bookLayout"><option value="continuous" ${!pdfSettings.bookLayout?'selected':''}>Continuous scroll</option><option value="book" ${pdfSettings.bookLayout?'selected':''}>Book pages (experimental)</option></select></div>
-      <div class="pdf-setting-row"><label for="pdfPageTurns">Reading navigation</label><select id="pdfPageTurns" data-pdf-setting="pageTurns"><option value="screen" ${pdfSettings.pageTurns?'selected':''}>Line-aware book turns</option><option value="source" ${!pdfSettings.pageTurns?'selected':''}>Original PDF page jumps</option></select></div>
+      <div class="pdf-setting-row"><label for="pdfPageTurns">Reading navigation</label><select id="pdfPageTurns" data-pdf-setting="pageTurns" ${pdfSettings.bookLayout?'disabled':''}><option value="screen" ${pdfSettings.pageTurns?'selected':''}>Line-aware book turns</option><option value="source" ${!pdfSettings.pageTurns?'selected':''}>Original PDF page jumps</option></select></div>
       <div class="pdf-setting-row"><label for="pdfReadingMargins">Page margins</label><select id="pdfReadingMargins" data-pdf-setting="readingMargins">${['narrow','normal','wide'].map(v=>`<option value="${v}" ${pdfSettings.readingMargins===v?'selected':''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></div>
       <div class="pdf-setting-row"><label>Reset this document</label><button class="pdf-secondary-button" type="button" id="pdfResetSettings">Reset reading settings</button></div><div class="pdf-panel-note">Font and typography settings affect Smart Reading and Reflow Text. Original PDF pages retain their original layout. Most choices use fonts installed on your device, so the exact appearance can vary between platforms.</div>`;
   } else if (name === 'search') {
