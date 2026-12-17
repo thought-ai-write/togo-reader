@@ -167,8 +167,6 @@ function setPdfMode(active, persistMode = true) {
 }
 function updatePdfTheme() {
   const shell = $('#pdfReaderShell');
-  const globalTheme = (() => { try { const value = JSON.parse(localStorage.getItem('folio-settings-v1') || '{}'); return { theme: ['washi','xuan','library','zen','moonlit'].includes(value.theme) ? value.theme : ({paper:'zen',sepia:'library',night:'moonlit',black:'moonlit'}[value.theme] || pdfSettings.theme), trueBlack: Boolean(value.trueBlack) }; } catch (_) { return { theme: pdfSettings.theme, trueBlack: pdfSettings.trueBlack }; } })();
-  pdfSettings.theme = globalTheme.theme; pdfSettings.trueBlack = globalTheme.trueBlack;
   shell.dataset.pdfTheme = pdfSettings.theme; shell.dataset.trueBlack = String(Boolean(pdfSettings.trueBlack && pdfSettings.theme === 'moonlit'));
   shell.style.setProperty('--pdf-text-size', `${pdfSettings.fontSize}px`);
   shell.style.setProperty('--pdf-line-height', String(pdfSettings.lineHeight));
@@ -182,7 +180,7 @@ function updatePdfTheme() {
 }
 function applyPdfSettings() {
   updatePdfTheme();
-  $$('.pdf-theme-choice').forEach(button => button.classList.toggle('selected', button.dataset.value === pdfSettings.theme));
+  $$('.pdf-theme-choice').forEach(button => button.classList.toggle('selected', button.dataset.value === (pdfSettings.theme === 'moonlit' && pdfSettings.trueBlack ? 'oled' : pdfSettings.theme)));
 }
 function savePdfSettings() {
   writeLocal(PDF_SETTINGS_KEY, pdfSettings);
@@ -1879,7 +1877,7 @@ function renderPanel(name, preloadedRecords = null) {
     $('#pdfPanelTitle').textContent = 'Display and formatting';
     panel.innerHTML = `
       <div class="pdf-settings-preview"><span>Aa</span><div><strong>Reading appearance</strong><small>Original pages retain their layout. Typography controls apply in Smart Reading and Reflow Text.</small></div></div>
-      <div class="pdf-setting-row"><label>Page surround</label><div class="pdf-theme-options">${[['washi','Classic Paper'],['xuan','Warm Ivory'],['library','Soft Grey'],['zen','Clean White'],['moonlit','Night']].map(([value,label]) => `<button type="button" class="pdf-theme-choice ${pdfSettings.theme === value ? 'selected' : ''}" data-pdf-setting="theme" data-value="${value}">${label}</button>`).join('')}</div></div>
+      <div class="pdf-setting-row"><label>Page surround</label><div class="pdf-theme-options">${[['washi','Classic Paper'],['xuan','Warm Ivory'],['library','Soft Grey'],['zen','Clean White'],['moonlit','Night'],['oled','OLED']].map(([value,label]) => `<button type="button" class="pdf-theme-choice ${(pdfSettings.theme === 'moonlit' && pdfSettings.trueBlack ? 'oled' : pdfSettings.theme) === value ? 'selected' : ''}" data-pdf-setting="theme" data-value="${value}">${label}</button>`).join('')}</div></div>
       <div class="pdf-setting-row"><label for="pdfFont">Reading font</label><select id="pdfFont" data-pdf-setting="font">${FONT_CHOICES.map(font => `<option value="${font.value}" ${pdfSettings.font===font.value?'selected':''}>${font.label}</option>`).join('')}</select><p class="pdf-font-sample" id="pdfFontSample" style="font-family:${escapeHtml(FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack)}">A careful reader makes room for every word.</p></div>
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfFontSize">Text size</label><output id="pdfFontSizeOut">${pdfSettings.fontSize}px</output></div><input id="pdfFontSize" type="range" min="14" max="34" step="1" value="${pdfSettings.fontSize}" data-pdf-setting="fontSize"></div>
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfLineHeight">Line spacing</label><output id="pdfLineHeightOut">${pdfSettings.lineHeight.toFixed(2)}×</output></div><input id="pdfLineHeight" type="range" min="1.25" max="2.3" step="0.05" value="${pdfSettings.lineHeight}" data-pdf-setting="lineHeight"></div>
@@ -2264,7 +2262,7 @@ function bindEvents() {
     const settingChoice = event.target.closest('[data-pdf-setting][data-value]');
     if (settingChoice) {
       const key = settingChoice.dataset.pdfSetting, val = settingChoice.dataset.value;
-      if (key === 'theme') { pdfSettings.theme = val; window.dispatchEvent(new CustomEvent('folio:pdf-theme-change', { detail: { theme: val } })); }
+      if (key === 'theme') { pdfSettings.theme = val === 'oled' ? 'moonlit' : val; pdfSettings.trueBlack = val === 'oled'; window.dispatchEvent(new CustomEvent('folio:pdf-theme-change', { detail: { theme: pdfSettings.theme, trueBlack: pdfSettings.trueBlack } })); }
       else if (key === 'font') pdfSettings.font = val;
       savePdfSettings();
       const sample = $('#pdfFontSample'); if (sample) sample.style.fontFamily = FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack;
