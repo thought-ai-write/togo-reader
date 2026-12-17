@@ -458,7 +458,7 @@ class ReaderHandler(BaseHTTPRequestHandler):
         if parsed.path in {"/", "/index.html"}:
             path = WEB_ROOT / "index.html"
             content_type = "text/html; charset=utf-8"
-        elif parsed.path in {"/style.css", "/app.js", "/progress.js", "/pdf-reader.js", "/document-engine.mjs", "/reading-navigation.mjs", "/import-model.mjs", "/unified-library.mjs", "/vendor/imports/import-libraries.mjs", "/vendor/imports/docx-worker.mjs", "/study-desk.js", "/language-learning.js", "/pwa.js", "/reading-queue.js", "/backup-restore.js", "/listen-follow.js", "/technical-pdf.js", "/ambient-sound.js", "/sw.js", "/site.webmanifest"}:
+        elif parsed.path in {"/style.css", "/app.js", "/progress.js", "/pdf-reader.js", "/document-engine.mjs", "/document-quality.mjs", "/vendor/imports/reading-fonts.css", "/reading-navigation.mjs", "/import-model.mjs", "/unified-library.mjs", "/vendor/imports/import-libraries.mjs", "/vendor/imports/docx-worker.mjs", "/study-desk.js", "/language-learning.js", "/pwa.js", "/reading-queue.js", "/backup-restore.js", "/listen-follow.js", "/technical-pdf.js", "/ambient-sound.js", "/sw.js", "/site.webmanifest"}:
             path = WEB_ROOT / parsed.path.lstrip("/")
             if path.suffix == ".css":
                 content_type = "text/css; charset=utf-8"
@@ -466,6 +466,9 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 content_type = "application/manifest+json; charset=utf-8"
             else:
                 content_type = "text/javascript; charset=utf-8"
+        elif parsed.path.startswith("/vendor/imports/fonts/") and re.fullmatch(r"[A-Za-z0-9_.-]+\.woff2?", parsed.path.rsplit("/", 1)[-1]) and parsed.path.count("/") == 4:
+            path = WEB_ROOT / "vendor" / "imports" / "fonts" / parsed.path.rsplit("/", 1)[-1]
+            content_type = "font/woff2" if path.suffix == ".woff2" else "font/woff"
         elif parsed.path == "/favicon.svg":
             path = WEB_ROOT / "favicon.svg"
             content_type = "image/svg+xml"
