@@ -47,7 +47,7 @@ function convertWord(buffer){
 }
 async function importFile(file){
   const ext=file.name.split('.').at(-1).toLowerCase();
-  if(ext==='pdf'){await window.FolioPDFLibrary.openFile(file);return;}
+  if(ext==='pdf'){if(!await window.FolioPDFLibrary.openFile(file))throw new Error('Could not open the PDF. Check the document and try again.');return;}
   if(!['txt','md','markdown','docx','html','htm'].includes(ext))throw new Error('Choose a PDF, TXT, Markdown, DOCX or HTML file.');
   if(file.size>(ext==='docx'?MAX_DOCX_BYTES:MAX_TEXT_BYTES))throw new Error('File exceeds the local import size limit.');
   const buffer=await file.arrayBuffer(),sourceUrl=await localId(buffer);
@@ -94,7 +94,7 @@ async function render(){
   const list=$('unifiedLibraryList');list.replaceChildren();
   for(const item of sortShelf(all,prefs.items,$('unifiedSearch').value,prefs.folder,prefs.sort)){
     const row=document.createElement('div');row.className='unified-document-row';
-    const main=button('',()=>void run(async()=>{if(matchMedia('(max-width:900px)').matches)setOpen(false);if(item.kind==='pdf')await window.FolioPDFLibrary.open(item.id);else if(!await window.FolioHtmlLibrary.open(item.id))throw new Error('The saved document is unavailable. Reimport its original file.');}),item.title);
+    const main=button('',()=>void run(async()=>{if(item.kind==='pdf'){if(!await window.FolioPDFLibrary.open(item.id))throw new Error('Could not reopen the saved PDF.');}else if(!await window.FolioHtmlLibrary.open(item.id))throw new Error(window.FolioHtmlLibrary.lastError||'The saved document is unavailable. Reimport its original file.');if(matchMedia('(max-width:900px)').matches)setOpen(false);}),item.title);
     main.className='unified-document-open';
     const title=document.createElement('strong');title.textContent=(prefs.items[item.key]?.pinned?'★ ':'')+item.title;
     const detail=document.createElement('small');detail.textContent=[item.format,item.position,prefs.items[item.key]?.folder].filter(Boolean).join(' · ');main.append(title,detail);
@@ -107,7 +107,7 @@ function init(){
   $('unifiedClose').addEventListener('click',()=>setOpen(false));
   $('unifiedOpenFile').addEventListener('click',()=>$('unifiedFile').click());
   $('unifiedFile').addEventListener('change',event=>{const file=event.target.files?.[0];event.target.value='';if(file)void run(()=>importFile(file));});
-  $('unifiedUrlForm').addEventListener('submit',event=>{event.preventDefault();const raw=$('unifiedUrl').value.trim();void run(async()=>{const url=normalizeArticleUrl(raw);if(/\.pdf$/i.test(new URL(url).pathname))await window.FolioPDFLibrary.openUrl(url);else if(!await window.FolioHtmlLibrary.open(url,{forceRefresh:true}))throw new Error('Webpage import failed. Try saved HTML or pasted text.');});});
+  $('unifiedUrlForm').addEventListener('submit',event=>{event.preventDefault();const raw=$('unifiedUrl').value.trim();void run(async()=>{const url=normalizeArticleUrl(raw);if(/\.pdf$/i.test(new URL(url).pathname)){if(!await window.FolioPDFLibrary.openUrl(url))throw new Error('PDF link could not be opened. Download the file and import it locally.');}else if(!await window.FolioHtmlLibrary.open(url,{forceRefresh:true}))throw new Error(window.FolioHtmlLibrary.lastError||'Webpage import failed. Try saved HTML or pasted text.');});});
   $('unifiedPasteButton').addEventListener('click',()=>{$('unifiedPaste').hidden=!$('unifiedPaste').hidden;});
   $('unifiedPasteForm').addEventListener('submit',event=>{event.preventDefault();void run(importPaste);});
   $('unifiedSearch').addEventListener('input',()=>void render());
@@ -115,6 +115,7 @@ function init(){
   $('unifiedSort').addEventListener('change',event=>{prefs.sort=event.target.value;save();void render();});
   $('unifiedNewFolder').addEventListener('click',()=>{const name=prompt('Folder name')?.trim().slice(0,80);if(!name||name==='all'||prefs.folders.includes(name)||prefs.folders.length>=100)return;prefs.folders.push(name);save();void render();});
   window.addEventListener('folio:library-changed',()=>{if(prefs.open)void render();});
+  window.addEventListener('folio:state-restored',()=>{try{const raw=JSON.parse(localStorage.getItem(META_KEY)||'{}');prefs.items=raw.items&&typeof raw.items==='object'&&!Array.isArray(raw.items)?raw.items:{};prefs.folders=Array.isArray(raw.folders)?raw.folders.filter(x=>typeof x==='string'&&x!=='all').slice(0,100):[];prefs.sort=['manual','title','recent'].includes(raw.sort)?raw.sort:'manual';prefs.folder=prefs.folders.includes(raw.folder)?raw.folder:'all';setOpen(Boolean(raw.open));}catch{}});
   window.addEventListener('keydown',event=>{if(event.key==='Escape'&&prefs.open&&matchMedia('(max-width:900px)').matches)setOpen(false);});
   setOpen(prefs.open);
 }
