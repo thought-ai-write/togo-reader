@@ -52,12 +52,15 @@ async function importFile(file){
   if(ext==='pdf'){if(!await window.FolioPDFLibrary.openFile(file))throw new Error('Could not open the PDF. Check the document and try again.');return;}
   if(!['txt','md','markdown','docx','html','htm','json','epub'].includes(ext))throw new Error('Choose a PDF, EPUB, TXT, Markdown, DOCX, HTML or Docling JSON file.');
   if(file.size>(ext==='epub'?MAX_EPUB_BYTES:ext==='json'?MAX_CONVERTED_BYTES:ext==='docx'?MAX_DOCX_BYTES:MAX_TEXT_BYTES))throw new Error('File exceeds the local import size limit.');
-  const buffer=await file.arrayBuffer(),sourceUrl=await localId(buffer);
+  const buffer=await file.arrayBuffer();
+  const articleMode=['html','htm'].includes(ext)&&$('unifiedArticleMode').checked;
+  const identity=articleMode?await new Blob([buffer,'\nfolio-saved-article-v1']).arrayBuffer():buffer;
+  const sourceUrl=await localId(identity);
   let title=file.name.replace(/\.[^.]+$/,'');let blocks,format=ext,conversion=null,ebook=null,article=null;
   if(ext==='epub'){ebook=await (await import('./vendor/imports/epub-import.mjs')).epubBook(buffer);title=ebook.title;blocks=ebook.blocks;}
   else if(ext==='json'){conversion=convertDocling(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer)));blocks=conversion.blocks;title=conversion.title;format='docling';}
   else if(ext==='docx'){const result=await convertWord(buffer);blocks=(await libraries()).htmlBlocks(result.html);}
-  else{const text=new TextDecoder().decode(buffer);if(ext==='txt')blocks=plainTextBlocks(text);else if(ext==='md'||ext==='markdown'){blocks=(await libraries()).markdownBlocks(text);format='md';}else{const converter=await libraries();if($('unifiedArticleMode').checked){article=converter.articleBlocks(text);blocks=article.blocks;title=article.title||title;format='html';}else{blocks=converter.htmlBlocks(text);format='html';}}}
+  else{const text=new TextDecoder().decode(buffer);if(ext==='txt')blocks=plainTextBlocks(text);else if(ext==='md'||ext==='markdown'){blocks=(await libraries()).markdownBlocks(text);format='md';}else{const converter=await libraries();if(articleMode){article=converter.articleBlocks(text);blocks=article.blocks;title=article.title||title;format='html';}else{blocks=converter.htmlBlocks(text);format='html';}}}
   const prepared=makeImportedBook({title,author:ebook?.author||article?.author||'',sourceUrl,format,blocks});
   if(ebook){prepared.chapters=ebook.chapters;prepared.importWarnings=ebook.warnings;}
   if(conversion){prepared.sourcePdfSha=conversion.sourceSha;prepared.conversionWarnings=conversion.warnings.length;}
