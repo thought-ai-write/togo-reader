@@ -38,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v27/);
+  assert.match(serviceWorker, /folio-shell-v28/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -75,7 +75,7 @@ test('PDF reader includes layout fallback, source-page links, selectable highlig
   assert.match(reader, /rootMargin: '1000px 0px'/, 'nearby pages should be prepared lazily');
   assert.match(reader, /paragraphKinds/, 'extracted heading structure should be retained');
   assert.match(reader, /detectRepeatedRunningMatter/, 'repeated running headers/footers should be detected conservatively');
-  assert.match(reader, /schemaVersion: 5/, 'stale text caches should be rebuilt when extraction behavior changes');
+  assert.match(reader, /schemaVersion: 6/, 'stale text caches should be rebuilt when extraction behavior changes');
   assert.match(css, /pdf-reflow-page-pending/, 'pending pages need lightweight placeholders');
 });
 
@@ -118,9 +118,11 @@ test('PDF.js loader tries fallback origins and reports useful failure details', 
 test('reflow v2 keeps embedded artwork and handles unreliable text without inventing characters', () => {
   assert.match(reader, /getOperatorList\(\)/);
   assert.match(reader, /ops\.paintImageXObject/);
-  assert.match(reader, /appendReadingFigure\(section, block\.page, region\)/);
+  assert.match(reader, /appendReadingFigure\(section,block\.page,region/);
   assert.match(reader, /block\.corruptText/);
   assert.match(reader, /block\.vectorHeavy/);
   assert.match(reader, /anchoredPages\.has\(index\+1\)/);
   assert.match(reader, /block\.ocr/);
 });
+
+test('figure renderer uses a collection, not a single DOM node, to find the last paragraph',()=>assert.ok(reader.includes("const lastParagraph = $$('.pdf-reflow-paragraph:not(.pdf-figure-caption)', section).at(-1)")));
