@@ -15,6 +15,24 @@ function buildProsePage(content,width=612,height=792){
   const sorted=fragments.slice().sort((a,b)=>b.y-a.y||a.x-b.x);
   const rows=[];
   for(const f of sorted){let row=rows.at(-1);if(!row||Math.abs(row.y-f.y)>Math.max(1.5,Math.min(f.size,bodySize)*.22)){row={y:f.y,items:[]};rows.push(row)}row.items.push(f)}
+  // PDF.js can emit a whitespace-only item whose width bridges the column gutter.
+  // Inspect visible glyph geometry before whitespace is allowed to join a line.
+  // Require repeated, similarly aligned right-hand starts, not one large word gap.
+  const gutterCandidates=[];
+  for(const row of rows){
+    const visible=row.items.filter(f=>f.text.trim()).sort((a,b)=>a.x-b.x||a.index-b.index);
+    if(visible.length<2)continue;
+    let edge=visible[0].x+visible[0].w;
+    for(let i=1;i<visible.length;i++){
+      const f=visible[i],gap=f.x-edge;
+      if(gap>=Math.max(bodySize*3,width*.045)&&visible[0].x<width*.45&&f.x>=width*.35&&f.x<=width*.85&&f.x-visible[0].x>=width*.23){
+        gutterCandidates.push({y:row.y,start:f.x,end:edge});break;
+      }
+      edge=Math.max(edge,f.x+f.w);
+    }
+  }
+  const aligned=gutterCandidates.some(g=>gutterCandidates.filter(other=>Math.abs(other.start-g.start)<=Math.max(bodySize*1.5,width*.025)&&other.end<g.start-Math.max(bodySize*2,width*.025)).length>=4);
+  if(aligned)return {status:'legacy',reason:'potential columns'};
   const lines=[];
   for(const row of rows){
     const ordered=row.items.sort((a,b)=>a.x-b.x||a.index-b.index);
