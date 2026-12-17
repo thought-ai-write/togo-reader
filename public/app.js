@@ -109,6 +109,12 @@
   const CACHE_REFRESH_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
   let bookCacheDbPromise = null;
   const memoryBookCache = new Map();
+  const memoryPolicy=import('/reader-performance.mjs').catch(()=>null);
+  function rememberBook(key,record){
+    record.lastAccess=Date.now();if(!Number.isFinite(record.estimatedBytes))record.estimatedBytes=estimateBookBytes(record.book);
+    memoryBookCache.set(key,record);
+    void memoryPolicy.then(policy=>policy?.trimBookMemory(memoryBookCache,key));
+  }
 
   const modalBackdrop = $('#modalBackdrop');
   const modalMap = {
@@ -162,7 +168,7 @@
   async function getCachedBook(rawUrl) {
     const key = cacheUrlKey(rawUrl);
     const memory = memoryBookCache.get(key);
-    if (memory) return memory;
+    if (memory) {rememberBook(key,memory);return memory;}
     try {
       const db = await openBookCache();
       const record = await new Promise((resolve, reject) => {
@@ -182,9 +188,9 @@
         transaction.onabort = () => reject(transaction.error || new Error('Local book storage read was interrupted.'));
       });
       if (record?.book) {
-        const cached = { book: record.book, cachedAt: record.cachedAt || 0 };
+        const cached = { book: record.book, cachedAt: record.cachedAt || 0, persistent:true, estimatedBytes:record.estimatedBytes||estimateBookBytes(record.book) };
         for (const alias of record.aliases || []) memoryBookCache.set(alias, cached);
-        memoryBookCache.set(record.key, cached);
+        rememberBook(record.key,cached);
         return cached;
       }
     } catch (_) { /* Browser storage can be disabled; the reader must still work. */ }
@@ -197,9 +203,9 @@
     const sourceKey = cacheUrlKey(value.sourceUrl || rawUrl);
     const size = estimateBookBytes(value);
     if (!sourceKey || size > CACHE_MAX_ESTIMATED_BYTES) return false;
-    const cached = { book: value, cachedAt: Date.now() };
+    const cached = { book: value, cachedAt: Date.now(),persistent:false,estimatedBytes:size };
     memoryBookCache.set(requestedKey, cached);
-    memoryBookCache.set(sourceKey, cached);
+    rememberBook(sourceKey,cached);
     if (size < 1) return false;
 
     try {
@@ -218,11 +224,13 @@
             const write = store.put(nextRecord);
             write.onsuccess = () => {
               if (oldKey && oldKey !== recordKey) store.delete(oldKey);
-              const all = store.getAll();
-              all.onsuccess = () => {
-                const records = all.result || [];
+              const records=[];
+              const all=store.openCursor();
+              all.onsuccess=()=>{
+                const cursor=all.result;
+                if(cursor){const {key,estimatedBytes,cachedAt,book}=cursor.value;records.push({key,estimatedBytes,cachedAt,localImport:Boolean(book?.localImport)});cursor.continue();return;}
                 let total = records.reduce((sum, item) => sum + (item.estimatedBytes || 0), 0);
-                const removable = records.filter(item => item.key !== recordKey && !item.book?.localImport).sort((a, b) => (a.cachedAt || 0) - (b.cachedAt || 0));
+                const removable = records.filter(item => item.key !== recordKey && !item.localImport).sort((a, b) => (a.cachedAt || 0) - (b.cachedAt || 0));
                 let count = records.length;
                 for (const item of removable) {
                   if (count <= CACHE_MAX_BOOKS && total <= CACHE_MAX_ESTIMATED_BYTES) break;
@@ -242,6 +250,7 @@
         transaction.onerror = () => reject(transaction.error || new Error('Could not save the book locally.'));
         transaction.onabort = () => reject(transaction.error || new Error('Local book save was interrupted.'));
       });
+      cached.persistent=true;rememberBook(sourceKey,cached);
       return true;
     } catch (_) {
       // The in-memory copy still avoids repeat parsing in this tab if IndexedDB is unavailable.
@@ -479,7 +488,7 @@
         selected=await window.FolioImport.convertWeb(url);
         if(requestId!==loadGeneration)return null;
         stored=await cacheBook(url,selected);
-        if(!stored)memoryBookCache.set(cacheUrlKey(url),{book:selected,cachedAt:Date.now(),persistent:false});
+        if(!stored)rememberBook(cacheUrlKey(url),{book:selected,cachedAt:Date.now(),persistent:false});
       }
       if(requestId!==loadGeneration)return null;
       if(book&&!document.body.classList.contains('pdf-mode')){lastPositionWrite=0;updateProgress();}
@@ -1302,10 +1311,12 @@
   };
 
   document.addEventListener('click',async event=>{const link=event.target.closest?.('[data-converted-source-page]');if(!link||book?.format!=='docling'||!/^[a-f0-9]{64}$/.test(book.sourcePdfSha||''))return;const page=Number(link.dataset.convertedSourcePage);if(!Number.isInteger(page)||page<1||page>10000)return;try{const opened=await window.FolioPDFLibrary?.openSource('pdf-'+book.sourcePdfSha,page);if(!opened)toast('Import the matching original PDF into your library first.',false);}catch{toast('Could not open the matching source PDF.',false);}});
+  window.addEventListener('pagehide',()=>{if(book&&!restoringHtmlPosition&&!document.body.classList.contains('pdf-mode')){lastPositionWrite=0;updateProgress();}});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&book&&!restoringHtmlPosition&&!document.body.classList.contains('pdf-mode')){lastPositionWrite=0;updateProgress();}});
   window.FolioHtmlLibrary={
     list:()=>getLibrary().map(item=>({...item,progress:getPositions()[item.url]?.progress||0})),
     open:(url,options={})=>loadBook(url,{keepPosition:true,...options}),
-    async openPrepared(value){const stored=await cacheBook(value.sourceUrl,value);memoryBookCache.set(cacheUrlKey(value.sourceUrl),{book:value,cachedAt:Date.now(),persistent:stored});const opened=await loadBook(value.sourceUrl,{keepPosition:true});return Boolean(stored&&opened);},
+    async openPrepared(value){const stored=await cacheBook(value.sourceUrl,value);rememberBook(cacheUrlKey(value.sourceUrl),{book:value,cachedAt:Date.now(),persistent:stored});const opened=await loadBook(value.sourceUrl,{keepPosition:true});return Boolean(stored&&opened);},
     async remove(url){const key=cacheUrlKey(url);for(const [alias,value] of memoryBookCache)if(alias===key||cacheUrlKey(value.book?.sourceUrl)===key)memoryBookCache.delete(alias);const db=await openBookCache();await new Promise((resolve,reject)=>{const tx=db.transaction(CACHE_STORE_NAME,'readwrite');tx.objectStore(CACHE_STORE_NAME).delete(key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});removeLibraryItem(url);window.dispatchEvent(new CustomEvent('folio:library-changed'));},
     savePosition(){if(book&&!document.body.classList.contains('pdf-mode')){lastPositionWrite=0;updateProgress();}},
     closePanels:()=>closeModal(false)
