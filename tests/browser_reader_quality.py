@@ -215,16 +215,27 @@ def main():
                 page.locator(".unified-html-toolbar details summary").click()
                 page.locator("#htmlBookToggle").click()
                 page.wait_for_function("""() => {const v=document.querySelector('#htmlBookViewport');return document.body.classList.contains('html-book-mode')&&v.getAttribute('aria-busy')==='false'&&v.scrollWidth>v.clientWidth*2;}""")
+                def text_page_snapshot():
+                    return page.evaluate("""() => {const v=document.querySelector('#htmlBookViewport');const id=localStorage.getItem('folio-last-html-id-v1');const p=JSON.parse(localStorage.getItem('folio-positions-v1')||'{}')[id];return {left:v.scrollLeft,width:v.clientWidth,height:v.clientHeight,extent:v.scrollWidth,busy:v.getAttribute('aria-busy'),counter:document.querySelector('#htmlBookCounter').textContent,previousDisabled:document.querySelector('#htmlBookPrev').disabled,savedColumn:p?.textBookPosition?.column,anchor:p?.textAnchor?.blockId};}""")
+                print("Text book initial:", text_page_snapshot(), flush=True)
+                assert text_page_snapshot()["left"] < 2, "New text book did not start at first column"
                 page.locator("#htmlBookNext").click()
                 page.wait_for_function("document.querySelector('#htmlBookViewport').scrollLeft>100")
                 page.wait_for_function("""() => {const u=localStorage.getItem('folio-last-html-id-v1');const p=JSON.parse(localStorage.getItem('folio-positions-v1')||'{}')[u];return p?.readingLayout==='book'&&p.textAnchor?.blockId;}""")
-                saved_left = page.locator("#htmlBookViewport").evaluate("(v)=>v.scrollLeft")
+                page.wait_for_function("""() => {const v=document.querySelector('#htmlBookViewport');const u=localStorage.getItem('folio-last-html-id-v1');const p=JSON.parse(localStorage.getItem('folio-positions-v1')||'{}')[u];return v.getAttribute('aria-busy')==='false'&&Math.round(v.scrollLeft/v.clientWidth)===1&&p?.textBookPosition?.column===1;}""")
                 saved_column = page.locator("#htmlBookViewport").evaluate("(v)=>Math.round(v.scrollLeft/v.clientWidth)")
+                print("Text book before reload:", text_page_snapshot(), flush=True)
                 page.reload(wait_until="domcontentloaded")
                 page.wait_for_function("""() => {const v=document.querySelector('#htmlBookViewport');return document.body.classList.contains('html-book-mode')&&v.getAttribute('aria-busy')==='false'&&v.scrollLeft>100;}""")
                 assert page.locator("#htmlBookViewport").evaluate("(v)=>Math.round(v.scrollLeft/v.clientWidth)") == saved_column
+                print("Text book after reload:", text_page_snapshot(), flush=True)
                 page.locator("#htmlBookPrev").click()
-                page.wait_for_function("document.querySelector('#htmlBookViewport').scrollLeft<2")
+                try:
+                    page.wait_for_function("document.querySelector('#htmlBookViewport').scrollLeft<2")
+                    page.wait_for_function("""() => {const v=document.querySelector('#htmlBookViewport');const u=localStorage.getItem('folio-last-html-id-v1');const p=JSON.parse(localStorage.getItem('folio-positions-v1')||'{}')[u];return v.getAttribute('aria-busy')==='false'&&v.scrollLeft<2&&p?.textBookPosition?.column===0;}""")
+                except Exception:
+                    print("Text book previous-page failure:", text_page_snapshot(), "page errors:", errors, flush=True)
+                    raise
                 page.locator(".unified-html-toolbar details summary").click()
                 page.locator("#htmlEnterImmersive").click()
                 page.wait_for_function("document.body.classList.contains('html-reader-immersive')")
