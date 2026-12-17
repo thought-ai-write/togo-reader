@@ -132,7 +132,8 @@
 
   function estimateBookBytes(value) {
     if (!value || !Array.isArray(value.blocks)) return 0;
-    return value.blocks.reduce((total, block) => total + String(block.html || '').length + String(block.text || '').length + 96, 256);
+    // Include embedded image payloads and other structured metadata in the quota estimate.
+    return JSON.stringify(value).length * 2;
   }
 
   function openBookCache() {
