@@ -462,6 +462,8 @@ class ReaderHandler(BaseHTTPRequestHandler):
             path = WEB_ROOT / parsed.path.lstrip("/")
             if path.suffix == ".css":
                 content_type = "text/css; charset=utf-8"
+            elif path.suffix == ".json":
+                content_type = "application/json; charset=utf-8"
             elif path.suffix == ".webmanifest":
                 content_type = "application/manifest+json; charset=utf-8"
             else:
