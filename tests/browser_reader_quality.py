@@ -91,6 +91,23 @@ def main():
                 page.locator("#pdfBookLayout").select_option("continuous")
                 page.locator("#pdfPanelClose").click()
                 page.wait_for_function("!document.querySelector('#pdfViewport').classList.contains('pdf-book-active')")
+                open_pdf(page, fixtures / "book-window.pdf")
+                page.wait_for_function("document.querySelector('#pdfReflowContent').textContent.includes('Source page 1 contains')")
+                page.locator('[data-pdf-panel="settings"]').first.click()
+                page.locator("#pdfBookLayout").select_option("book")
+                page.locator("#pdfPanelClose").click()
+                page.wait_for_function("document.querySelector('#pdfViewport').classList.contains('pdf-book-active') && document.querySelector('#pdfViewport').getAttribute('aria-busy') !== 'true'")
+                assert page.locator("#pdfReflowContent .pdf-reflow-page:not([data-book-outside])").count() == 6
+                page.locator("#pdfPageInput").fill("7")
+                page.locator("#pdfPageInput").press("Enter")
+                page.wait_for_function("""() => document.querySelector('#pdfViewport').getAttribute('aria-busy') !== 'true' && document.querySelector('#pdfReflowContent .pdf-reflow-page[data-page="7"]:not([data-book-outside])')?.textContent.includes('Source page 7 contains')""")
+                assert page.locator("#pdfReflowContent .pdf-reflow-page:not([data-book-outside])").count() == 1
+                page.locator("#pdfPreviousPage").click()
+                page.wait_for_function("document.querySelector('#pdfViewport').getAttribute('aria-busy') !== 'true' && document.querySelectorAll('#pdfReflowContent .pdf-reflow-page:not([data-book-outside])').length === 6")
+                page.locator('[data-pdf-panel="settings"]').first.click()
+                page.locator("#pdfBookLayout").select_option("continuous")
+                page.locator("#pdfPanelClose").click()
+                page.wait_for_function("!document.querySelector('#pdfViewport').classList.contains('pdf-book-active')")
                 open_pdf(page, fixtures / "columns-0.pdf")
                 page.wait_for_selector("#pdfReflowContent .pdf-reading-figure canvas", state="visible")
                 assert page.locator("#pdfReflowContent .pdf-smart-fallback").count() > 0
