@@ -56,6 +56,10 @@ def main():
                 # Verify the rendered page really contains extracted, selectable text.
                 text = page.locator("#pdfReflowContent .pdf-reflow-paragraph").all_text_contents()
                 assert any("The study of trade reveals important patterns." in p for p in text), text
+                open_pdf(page, fixtures / "styled-prose.pdf")
+                page.wait_for_function("document.querySelector('#pdfReflowContent').textContent.includes('An italic sentence.')")
+                assert "A bold sentence." in " ".join(page.locator("#pdfReflowContent .pdf-reflow-paragraph strong").all_text_contents())
+                assert "An italic sentence." in " ".join(page.locator("#pdfReflowContent .pdf-reflow-paragraph em").all_text_contents())
                 open_pdf(page, fixtures / "navigation-long.pdf")
                 page.wait_for_function("document.querySelector('#pdfReflowContent').textContent.includes('Reading line 44')")
                 page.wait_for_function("document.querySelector('#pdfViewport').scrollHeight > document.querySelector('#pdfViewport').clientHeight + 100")
