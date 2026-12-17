@@ -137,6 +137,7 @@
       merged[id] = { ...other, ...local, ...(localNewer ? {} : other),
         bookmarks: byIdMerge(local.bookmarks, other.bookmarks, 500),
         annotations: byIdMerge(local.annotations, other.annotations, 2500),
+        visitedPages: [...new Set([...(Array.isArray(local.visitedPages) ? local.visitedPages : []), ...(Array.isArray(other.visitedPages) ? other.visitedPages : [])])].filter(n=>Number.isInteger(n)&&n>0&&n<=10000).sort((a,b)=>a-b),
         settings: local.settings || other.settings,
         updatedAt: Math.max(Number(local.updatedAt)||0, Number(other.updatedAt)||0) };
     }
