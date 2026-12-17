@@ -1095,3 +1095,9 @@ body.pdf-mode .pdf-reader-footer { position: absolute; width: 1px; height: 1px; 
 .pdf-inline-original-wrap figcaption { color:var(--pdf-reflow-muted); font:12px/1.5 system-ui,sans-serif; }
 .pdf-panel-backdrop[data-reader-panel="import"],.pdf-panel-backdrop[data-reader-panel="saved"] { justify-content:flex-start; }
 .reader-first-marker-input { display:block; width:100%; box-sizing:border-box; padding:10px; margin:6px 0 12px; font:inherit; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:6px; }
+
+/* Neutral toolbar colors follow the document theme without changing PDF artwork. */
+body.pdf-mode .reader-first-toolbar { background: var(--pdf-reflow-bg); color:var(--pdf-reflow-ink); border-bottom:1px solid color-mix(in srgb,var(--pdf-reflow-ink) 14%,transparent); }
+body.pdf-mode .reader-first-toolbar .pdf-document-titles h1,body.pdf-mode .reader-first-toolbar .pdf-tool-button,body.pdf-mode .reader-first-toolbar .pdf-page-total { color:var(--pdf-reflow-ink); }
+body.pdf-mode .reader-first-toolbar .pdf-page-input { background:var(--pdf-reflow-bg); color:var(--pdf-reflow-ink); border-color:color-mix(in srgb,var(--pdf-reflow-ink) 22%,transparent); }
+body.pdf-mode .reader-first-toolbar .pdf-page-total strong { color:inherit; }
