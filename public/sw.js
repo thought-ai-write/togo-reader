@@ -1,6 +1,6 @@
 /* Small offline app shell cache. Book payloads live in IndexedDB, not Cache Storage. */
-const CACHE_NAME = 'folio-shell-v39';
-const APP_ASSETS = ['/index.html', '/style.css', '/app.js', '/progress.js', '/pdf-reader.js', '/document-engine.mjs', '/document-quality.mjs', '/document-formatting.mjs', '/reading-navigation.mjs', '/book-pagination.mjs', '/sync-model.mjs', '/account-sync.mjs', '/import-model.mjs', '/docling-import.mjs', '/unified-library.mjs', '/study-desk.js', '/language-learning.js', '/listen-follow.js', '/technical-pdf.js', '/ambient-sound.js', '/reading-queue.js', '/backup-restore.js', '/pwa.js', '/favicon.svg', '/site.webmanifest', '/icons/folio-192.png', '/icons/folio-512.png', '/icons/folio-512-maskable.png'];
+const CACHE_NAME = 'folio-shell-v40';
+const APP_ASSETS = ['/index.html', '/style.css', '/app.js', '/progress.js', '/pdf-reader.js', '/document-engine.mjs', '/document-quality.mjs', '/document-formatting.mjs', '/reading-navigation.mjs', '/book-pagination.mjs', '/sync-model.mjs', '/account-sync.mjs', '/import-model.mjs', '/docling-import.mjs', '/epub-archive.mjs', '/unified-library.mjs', '/study-desk.js', '/language-learning.js', '/listen-follow.js', '/technical-pdf.js', '/ambient-sound.js', '/reading-queue.js', '/backup-restore.js', '/pwa.js', '/favicon.svg', '/site.webmanifest', '/icons/folio-192.png', '/icons/folio-512.png', '/icons/folio-512-maskable.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_ASSETS)).then(() => self.skipWaiting()));
@@ -98,7 +98,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  if ((url.origin===self.location.origin && url.pathname.startsWith('/vendor/imports/fonts/')) || APP_ASSETS.includes(url.pathname) || ['/vendor/imports/import-libraries.mjs','/vendor/imports/docx-worker.mjs','/vendor/imports/reading-fonts.css'].includes(url.pathname)) {
+  if ((url.origin===self.location.origin && url.pathname.startsWith('/vendor/imports/fonts/')) || APP_ASSETS.includes(url.pathname) || ['/vendor/imports/import-libraries.mjs','/vendor/imports/docx-worker.mjs','/vendor/imports/epub-import.mjs','/vendor/imports/reading-fonts.css'].includes(url.pathname)) {
     event.respondWith((async () => {
       const cached = await caches.match(request);
       const refresh = fetch(request).then(async response => {
