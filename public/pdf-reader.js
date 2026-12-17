@@ -264,8 +264,8 @@ async function listPdfRecords() {
   const db = await openPdfDb();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(PDF_STORE, 'readonly');
-    const request = transaction.objectStore(PDF_STORE).getAll();
-    request.onsuccess = () => resolve((request.result || []).sort((a, b) => (b.lastOpenedAt || b.addedAt || 0) - (a.lastOpenedAt || a.addedAt || 0)));
+    const records=[],request=transaction.objectStore(PDF_STORE).openCursor();
+    request.onsuccess=()=>{const cursor=request.result;if(cursor){const {blob,...metadata}=cursor.value;records.push(metadata);cursor.continue();}else resolve(records.sort((a,b)=>(b.lastOpenedAt||b.addedAt||0)-(a.lastOpenedAt||a.addedAt||0)));};
     request.onerror = () => reject(request.error || new Error('Could not list the PDF library.'));
   });
 }
@@ -330,9 +330,10 @@ async function cachePdfRecord(record) {
     const db=await openPdfDb();
     await new Promise((resolve,reject)=>{
       const tx=db.transaction(PDF_STORE,'readwrite'),store=tx.objectStore(PDF_STORE);
-      const request=store.getAll();
+      const records=[],request=store.openCursor();
       request.onsuccess=()=>{
-        const records=request.result||[],other=records.filter(x=>x.id!==record.id),old=records.find(x=>x.id===record.id)||{};
+        const cursor=request.result;if(cursor){const {blob,...metadata}=cursor.value;records.push(metadata);cursor.continue();return;}
+        const other=records.filter(x=>x.id!==record.id),old=records.find(x=>x.id===record.id)||{};
         // Never evict existing documents or their reading states to open another file.
         if(other.length+1>MAX_CACHE_DOCUMENTS||other.reduce((sum,x)=>sum+(x.size||0),0)+record.size>MAX_CACHE_BYTES){tx.abort();return;}
         store.put({...old,...record,blob:record.blob,lastOpenedAt:Date.now(),addedAt:old.addedAt||record.addedAt||Date.now()});
