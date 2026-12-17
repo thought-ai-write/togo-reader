@@ -38,7 +38,7 @@ export async function epubBook(buffer){
  }
  const reading=children(spine,'itemref');
  if(!reading.length||reading.length>500)throw Error('EPUB must contain 1–500 spine entries.');
- const blocks=[],chapters=[],warnings=[],images=new Map(),seen=new Set();let outputSize=0,imageSize=0;
+ const blocks=[],chapters=[],warnings=[],images=new Map(),seen=new Set();let outputSize=0,imageSize=0,nodeCount=0;
  const append=block=>{block.id='import-block-'+blocks.length;outputSize+=JSON.stringify(block).length;if(blocks.length>=25000||outputSize>16*1024*1024)throw Error('EPUB extracted content exceeds reading limits.');blocks.push(block);};
  for(const itemref of reading){
   const item=resources.get(itemref.getAttribute('idref'));
@@ -49,7 +49,9 @@ export async function epubBook(buffer){
   if(!body)throw Error('EPUB chapter has no body.');
   // XML DOM is detached. Strip resource-bearing and executable elements before
   // serialization into the HTML sanitizer. Do not load publication CSS or fonts.
-  for(const node of [...body.querySelectorAll('*')]){
+  const nodes=body.querySelectorAll('*');nodeCount+=nodes.length;
+  if(nodes.length>30000||nodeCount>150000)throw Error('EPUB markup exceeds safe import limits.');
+  for(const node of nodes){
    const name=node.localName.toLowerCase();
    if(['script','style','iframe','object','embed','svg','math','audio','video','source','link','base','form','input','button'].includes(name)){
     if(name==='svg'||name==='math'||name==='audio'||name==='video'){const p=chapter.createElementNS(body.namespaceURI,'span');p.textContent='['+name+' content not supported]';node.replaceWith(p);warnings.push(name+' omitted');}
