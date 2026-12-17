@@ -384,6 +384,7 @@
       <label for="syncPassphraseConfirm">Repeat passphrase to save</label><input id="syncPassphraseConfirm" type="password" autocomplete="off" maxlength="1024">
       <p>Keep this passphrase safe. It is not your sign-in code and cannot be recovered by the service. Reopen the same source files on another device after restoring.</p>
       <div class="sync-actions"><button type="button" id="syncSave">Save this device to cloud</button><button type="button" id="syncRead">Decrypt cloud copy</button><button type="button" id="syncApply" hidden>Apply restored state</button><button type="button" id="syncDelete">Delete cloud copy</button><button type="button" id="syncSignOut">Sign out</button></div>
+      <p id="syncPreview" hidden></p>
       <p>Manual checkpoints only. Saving replaces the checked cloud version; it does not merge concurrent edits. Signing out does not remove local reading data.</p>
     </div>
     <p id="syncStatus" role="status" aria-live="polite"></p>
