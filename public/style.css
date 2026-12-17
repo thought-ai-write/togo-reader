@@ -1090,3 +1090,8 @@ body.pdf-mode .pdf-reader-footer { position: absolute; width: 1px; height: 1px; 
   .reader-first-toolbar .pdf-page-input { font-size:16px; }
   .reader-first-menu-body { max-height:calc(100dvh - 104px); }
 }
+
+.pdf-inline-original-wrap { display:block; margin: 12px 0 20px; text-align:center; }
+.pdf-inline-original-wrap figcaption { color:var(--pdf-reflow-muted); font:12px/1.5 system-ui,sans-serif; }
+.pdf-panel-backdrop[data-reader-panel="import"],.pdf-panel-backdrop[data-reader-panel="saved"] { justify-content:flex-start; }
+.reader-first-marker-input { display:block; width:100%; box-sizing:border-box; padding:10px; margin:6px 0 12px; font:inherit; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:6px; }
