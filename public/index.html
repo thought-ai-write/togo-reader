@@ -26,7 +26,7 @@
       <form class="import-bar" id="importForm" autocomplete="off">
         <span class="url-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"/></svg></span>
         <label class="sr-only" for="bookUrl">Project Gutenberg URL</label>
-        <input id="bookUrl" type="url" spellcheck="false" placeholder="Paste a Project Gutenberg link…" value="https://www.gutenberg.org/files/77416/77416-h/77416-h.htm">
+        <input id="bookUrl" type="url" spellcheck="false" placeholder="Paste a Project Gutenberg link…" value="">
         <button class="import-button" type="submit" id="importButton"><span class="import-button-text">Fetch book</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
       </form>
 
@@ -74,7 +74,7 @@
       <main class="reader-main" id="readerMain">
         <div class="reader-inner">
           <div class="loading-state" id="loadingState">
-            <div class="loading-bookmark"></div><div class="skeleton skeleton-eyebrow"></div><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-author"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div><div class="loading-copy">Opening your reading room…</div>
+            <div class="loading-bookmark"></div><div class="skeleton skeleton-eyebrow"></div><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-author"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div><div class="loading-copy">Open a saved book or import a document.</div>
           </div>
 
           <section class="book-intro" id="bookIntro" hidden>
@@ -102,17 +102,31 @@
           <div class="error-state" id="errorState" hidden><div class="error-icon"><svg viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4zM12 9v5m0 3h.01"/></svg></div><h2>This book didn’t open</h2><p id="errorMessage">The link could not be fetched.</p><button type="button" class="primary-button" id="retryImport">Try again</button></div>
         </div>
         <section class="pdf-reader-shell" id="pdfReaderShell" hidden aria-label="PDF reader">
-          <header class="pdf-document-header">
-            <div class="pdf-document-identity"><span class="pdf-file-mark" aria-hidden="true">PDF</span><div class="pdf-document-titles"><h1 id="pdfDocumentTitle">PDF reader</h1><p id="pdfDocumentMeta">Open a document to begin</p></div></div>
-            <div class="pdf-document-actions"><button type="button" class="pdf-header-action" data-pdf-panel="discover">Discover</button><button type="button" class="pdf-header-action" data-pdf-panel="search">Search</button><button type="button" class="pdf-header-action" data-pdf-panel="settings">Display</button><button type="button" class="pdf-header-action" data-pdf-panel="saved">Save place</button><button type="button" class="pdf-header-action" data-pdf-panel="notes">Notes</button><button type="button" class="pdf-header-action" data-pdf-panel="study">Study desk</button><button type="button" class="pdf-header-action" data-pdf-panel="language">Listen &amp; follow</button><button type="button" class="pdf-header-action" data-ambient-open>Ambient sound</button><button type="button" class="pdf-header-action pdf-return-action" id="pdfReturnText" title="Read this PDF as adjustable, reflowable text">Read as text</button></div>
-          </header>
-          <div class="pdf-toolbar" role="toolbar" aria-label="PDF reading controls">
+          <header class="pdf-document-header reader-first-toolbar" aria-label="Reading controls">
+            <button type="button" class="pdf-tool-button reader-first-library" data-pdf-panel="import" aria-label="Open document library" title="Documents">☰</button>
+            <div class="pdf-document-identity"><div class="pdf-document-titles"><h1 id="pdfDocumentTitle">My documents</h1><p id="pdfDocumentMeta" hidden>Open a document to begin</p></div></div>
             <div class="pdf-page-controls"><button type="button" class="pdf-tool-button" id="pdfPreviousPage" aria-label="Previous page" title="Previous page">‹</button><label class="sr-only" for="pdfPageInput">Current page</label><input id="pdfPageInput" class="pdf-page-input" type="number" min="1" value="1" inputmode="numeric"><span class="pdf-page-total">of <strong id="pdfPageTotal">—</strong></span><button type="button" class="pdf-tool-button" id="pdfNextPage" aria-label="Next page" title="Next page">›</button></div>
-            <span class="pdf-tool-separator" aria-hidden="true"></span>
-            <div class="pdf-zoom-controls"><button type="button" class="pdf-tool-button" id="pdfZoomOut" aria-label="Zoom out" title="Zoom out">−</button><label class="sr-only" for="pdfZoomMode">Zoom level</label><select id="pdfZoomMode" class="pdf-zoom-select"><option value="width">Fit width</option><option value="page">Fit page</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select><button type="button" class="pdf-tool-button" id="pdfZoomIn" aria-label="Zoom in" title="Zoom in">+</button></div>
-            <span class="pdf-tool-separator pdf-desktop-only" aria-hidden="true"></span><label class="pdf-view-mode-label" for="pdfViewMode">View</label><select id="pdfViewMode" class="pdf-view-mode-select"><option value="scroll">Continuous pages</option><option value="single">Single page</option><option value="smart">Smart Reading</option><option value="reflow">Reflow text</option><option value="technical">Technical compare</option></select>
-            <div class="pdf-toolbar-end"><button type="button" class="pdf-tool-button" id="pdfRotate" title="Rotate pages" aria-label="Rotate pages">↻</button><button type="button" class="pdf-tool-button" id="pdfDownload" title="Download PDF" aria-label="Download PDF">↓</button><button type="button" class="pdf-tool-button" id="pdfFullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button></div>
-          </div>
+            <button type="button" class="pdf-tool-button reader-first-text-button" data-pdf-panel="search" aria-label="Search document" title="Search">⌕</button>
+            <button type="button" class="pdf-tool-button reader-first-text-button" data-pdf-panel="saved" aria-label="Page markers" title="Page markers">♧</button>
+            <button type="button" class="pdf-tool-button reader-first-text-button" data-pdf-panel="settings" aria-label="Reading appearance" title="Reading appearance">Aa</button>
+            <details class="reader-first-menu" id="readerFirstMenu"><summary class="pdf-tool-button" aria-label="More reading options" title="More options">⋯</summary>
+              <div class="reader-first-menu-body">
+                <label for="pdfViewMode">Page layout</label><select id="pdfViewMode" class="pdf-view-mode-select"><option value="scroll">Continuous pages</option><option value="single">Single page</option><option value="smart">Smart Reading</option><option value="reflow">Reflow text</option><option value="technical">Technical compare</option></select>
+                <div class="reader-first-zoom"><div class="pdf-zoom-controls"><button type="button" class="pdf-tool-button" id="pdfZoomOut" aria-label="Zoom out" title="Zoom out">−</button><label class="sr-only" for="pdfZoomMode">Zoom level</label><select id="pdfZoomMode" class="pdf-zoom-select"><option value="width">Fit width</option><option value="page">Fit page</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select><button type="button" class="pdf-tool-button" id="pdfZoomIn" aria-label="Zoom in" title="Zoom in">+</button></div></div>
+                <div class="pdf-toolbar-end"><button type="button" class="pdf-tool-button" id="pdfRotate" title="Rotate pages" aria-label="Rotate pages">↻</button><button type="button" class="pdf-tool-button" id="pdfDownload" title="Download PDF" aria-label="Download PDF">↓</button><button type="button" class="pdf-tool-button" id="pdfFullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button></div>
+                <button type="button" id="pdfReturnText" hidden>Read as text</button>
+                <button type="button" data-pdf-panel="discover">Contents and discovery</button>
+                <button type="button" id="readerFirstInfo">Document information</button>
+                <div class="reader-first-menu-label">Optional tools</div>
+                <button type="button" data-pdf-panel="notes">Notes</button>
+                <button type="button" data-pdf-panel="study">Study desk</button>
+                <button type="button" data-pdf-panel="language">Listen and follow</button>
+                <button type="button" data-ambient-open>Ambient sound</button>
+                <button type="button" id="readerFirstProgress">Reading activity and backup</button>
+                <button type="button" id="readerFirstLegacy">Legacy HTML books</button>
+              </div>
+            </details>
+          </header>
           <div class="pdf-reading-layout" id="pdfReadingLayout">
             <div class="pdf-empty-state" id="pdfEmptyState"><div class="pdf-empty-icon">PDF</div><h2>Your reading desk, for PDFs</h2><p>Open a PDF from your device or paste a direct PDF link. Folio saves supported documents on this device so they can be reopened offline.</p><button type="button" class="pdf-primary-button" data-pdf-panel="import">Open a PDF</button></div>
             <div class="pdf-loading-state" id="pdfLoadingState" hidden><span class="pdf-spinner" aria-hidden="true"></span><strong id="pdfLoadingTitle">Preparing document…</strong><span id="pdfLoadingMessage">This may take a moment for a large file.</span><div class="pdf-loading-progress"><span id="pdfLoadingProgressFill"></span></div></div>
