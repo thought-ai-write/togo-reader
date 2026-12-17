@@ -38,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v39/);
+  assert.match(serviceWorker, /folio-shell-v40/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -139,3 +139,5 @@ test('initial frame building does not consume the pending reflow resume',()=>{
 });
 
 test('structured Docling imports remain a local module and source pages are linked by content hash',()=>{assert.match(html,/\.docx,\.html,\.htm,\.json/);assert.match(serviceWorker,/docling-import\.mjs/);assert.match(reader,/async openSource\(id,page\)/);});
+
+test('EPUB imports share the local library and cache a lazy conversion bundle',()=>{assert.match(html,/\.pdf,\.epub,\.txt/);assert.match(html,/id="unifiedArticleMode"/);assert.match(serviceWorker,/epub-archive\.mjs/);assert.match(serviceWorker,/epub-import\.mjs/);});

@@ -1,3 +1,4 @@
+import {MAX_EPUB_BYTES} from './epub-archive.mjs';
 import {convertDocling, MAX_CONVERTED_BYTES} from './docling-import.mjs';
 import {MAX_TEXT_BYTES,MAX_DOCX_BYTES,normalizeArticleUrl,plainTextBlocks,makeImportedBook,sortShelf,moveShelfItem,validateDocx} from './import-model.mjs';
 const $=id=>document.getElementById(id);
@@ -49,17 +50,23 @@ function convertWord(buffer){
 async function importFile(file){
   const ext=file.name.split('.').at(-1).toLowerCase();
   if(ext==='pdf'){if(!await window.FolioPDFLibrary.openFile(file))throw new Error('Could not open the PDF. Check the document and try again.');return;}
-  if(!['txt','md','markdown','docx','html','htm','json'].includes(ext))throw new Error('Choose a PDF, TXT, Markdown, DOCX, HTML or Docling JSON file.');
-  if(file.size>(ext==='json'?MAX_CONVERTED_BYTES:ext==='docx'?MAX_DOCX_BYTES:MAX_TEXT_BYTES))throw new Error('File exceeds the local import size limit.');
-  const buffer=await file.arrayBuffer(),sourceUrl=await localId(buffer);
-  let title=file.name.replace(/\.[^.]+$/,'');let blocks,format=ext,conversion=null;
-  if(ext==='json'){conversion=convertDocling(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer)));blocks=conversion.blocks;title=conversion.title;format='docling';}
+  if(!['txt','md','markdown','docx','html','htm','json','epub'].includes(ext))throw new Error('Choose a PDF, EPUB, TXT, Markdown, DOCX, HTML or Docling JSON file.');
+  if(file.size>(ext==='epub'?MAX_EPUB_BYTES:ext==='json'?MAX_CONVERTED_BYTES:ext==='docx'?MAX_DOCX_BYTES:MAX_TEXT_BYTES))throw new Error('File exceeds the local import size limit.');
+  const buffer=await file.arrayBuffer();
+  const articleMode=['html','htm'].includes(ext)&&$('unifiedArticleMode').checked;
+  const identity=articleMode?await new Blob([buffer,'\nfolio-saved-article-v1']).arrayBuffer():buffer;
+  const sourceUrl=await localId(identity);
+  let title=file.name.replace(/\.[^.]+$/,'');let blocks,format=ext,conversion=null,ebook=null,article=null;
+  if(ext==='epub'){ebook=await (await import('./vendor/imports/epub-import.mjs')).epubBook(buffer);title=ebook.title;blocks=ebook.blocks;}
+  else if(ext==='json'){conversion=convertDocling(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer)));blocks=conversion.blocks;title=conversion.title;format='docling';}
   else if(ext==='docx'){const result=await convertWord(buffer);blocks=(await libraries()).htmlBlocks(result.html);}
-  else{const text=new TextDecoder().decode(buffer);if(ext==='txt')blocks=plainTextBlocks(text);else if(ext==='md'||ext==='markdown'){blocks=(await libraries()).markdownBlocks(text);format='md';}else{blocks=(await libraries()).htmlBlocks(text);format='html';}}
-  const prepared=makeImportedBook({title,sourceUrl,format,blocks});
+  else{const text=new TextDecoder().decode(buffer);if(ext==='txt')blocks=plainTextBlocks(text);else if(ext==='md'||ext==='markdown'){blocks=(await libraries()).markdownBlocks(text);format='md';}else{const converter=await libraries();if(articleMode){article=converter.articleBlocks(text);blocks=article.blocks;title=article.title||title;format='html';}else{blocks=converter.htmlBlocks(text);format='html';}}}
+  const prepared=makeImportedBook({title,author:ebook?.author||article?.author||'',sourceUrl,format,blocks});
+  if(ebook){prepared.chapters=ebook.chapters;prepared.importWarnings=ebook.warnings;}
   if(conversion){prepared.sourcePdfSha=conversion.sourceSha;prepared.conversionWarnings=conversion.warnings.length;}
   const stored=await window.FolioHtmlLibrary.openPrepared(prepared);
   if(!stored)throw new Error('Opened for this session, but local storage could not save the extracted document. Keep the original file.');
+  return ebook?.warnings.length?'EPUB opened. Some content was omitted: '+ebook.warnings.slice(0,3).join('; '):'';
 }
 async function importPaste(){
   const text=$('unifiedPasteText').value;
@@ -71,7 +78,7 @@ async function importPaste(){
   if(!stored)throw new Error('Opened for this session; local storage was unavailable.');
   $('unifiedPasteText').value='';$('unifiedPasteTitle').value='';$('unifiedPaste').hidden=true;
 }
-async function run(action){if(busy)return;busy=true;status('Opening…');$('unifiedLibrary').setAttribute('aria-busy','true');try{await action();status('');}catch(error){status(error?.message||'Could not open the document.');}finally{busy=false;$('unifiedLibrary').removeAttribute('aria-busy');await render();}}
+async function run(action){if(busy)return;busy=true;status('Opening…');$('unifiedLibrary').setAttribute('aria-busy','true');try{const message=await action();status(typeof message==='string'?message:'');}catch(error){status(error?.message||'Could not open the document.');}finally{busy=false;$('unifiedLibrary').removeAttribute('aria-busy');await render();}}
 function setOpen(value){
   prefs.open=Boolean(value);save();
   $('unifiedLibrary').hidden=!prefs.open;document.body.classList.toggle('unified-library-open',prefs.open);

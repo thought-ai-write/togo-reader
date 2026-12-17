@@ -56,9 +56,10 @@
       <aside id="unifiedLibrary" class="unified-library" hidden aria-label="Document library">
         <div class="unified-library-heading"><h2>Library</h2><button type="button" data-sync-open>Account</button><button type="button" id="unifiedClose" aria-label="Close library">×</button></div>
         <div class="unified-import-actions"><button type="button" id="unifiedOpenFile">＋ Open file</button><button type="button" id="unifiedPasteButton">Paste text</button></div>
-        <input type="file" id="unifiedFile" accept=".pdf,.txt,.md,.markdown,.docx,.html,.htm,.json,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/html" hidden>
+        <input type="file" id="unifiedFile" accept=".pdf,.epub,.txt,.md,.markdown,.docx,.html,.htm,.json,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/html" hidden>
         <form id="unifiedUrlForm"><label class="sr-only" for="unifiedUrl">Public HTTPS webpage or PDF</label><div class="unified-input-row"><input id="unifiedUrl" type="url" placeholder="Public webpage or PDF URL" required><button type="submit">Open</button></div></form>
-        <p class="unified-import-help">PDF · TXT · Markdown · Word · HTML · Docling JSON. Websites must allow browser access.</p>
+        <label class="unified-import-help"><input type="checkbox" id="unifiedArticleMode" style="width:auto"> Extract main article from saved HTML</label>
+        <p class="unified-import-help">PDF · EPUB · TXT · Markdown · Word · HTML · Docling JSON. Websites must allow browser access. For blocked sites, save an HTML copy or paste text.</p>
         <div id="unifiedPaste" hidden><form id="unifiedPasteForm"><label for="unifiedPasteTitle">Title</label><input id="unifiedPasteTitle" maxlength="240"><label for="unifiedPasteText">Text</label><textarea id="unifiedPasteText" rows="6" required></textarea><button type="submit">Read text</button></form></div>
         <p id="unifiedLibraryStatus" role="status" aria-live="polite"></p>
         <label class="sr-only" for="unifiedSearch">Find document</label><input type="search" id="unifiedSearch" placeholder="Find a document">

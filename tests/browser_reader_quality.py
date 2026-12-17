@@ -4,6 +4,9 @@ Requires Python Playwright and Chromium. No remote PDF.js CDN is needed.
 """
 import sys
 import hashlib
+import io
+import zipfile
+import base64
 import json
 import threading
 from pathlib import Path
@@ -31,6 +34,23 @@ def open_pdf(page, file):
     page.locator("#pdfViewMode").evaluate("(el) => {el.value='reflow';el.dispatchEvent(new Event('change',{bubbles:true}));}")
     page.wait_for_selector('#pdfReflowContent .pdf-reflow-page[data-rendered="true"]', state="attached")
     page.wait_for_function("!document.querySelector('#pdfReflowContent').hidden")
+
+def epub_fixture(encrypted=False):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        files = {
+            "META-INF/container.xml": '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+            "OPS/book.opf": '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">fixture-1</dc:identifier><dc:title>EPUB reader fixture</dc:title><dc:creator>Test author</dc:creator></metadata><manifest><item id="two" href="two.xhtml" media-type="application/xhtml+xml"/><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/><item id="art" href="images/pixel.png" media-type="image/png"/></manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>',
+            "OPS/one.xhtml": '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>First section</title></head><body><h1>First section</h1><p>Opening <strong>bold phrase</strong>.</p><figure><img src="images/pixel.png" alt="Local illustration"/><figcaption>Local caption</figcaption></figure><img src="https://example.invalid/no-fetch.png" alt="Remote image"/><script>window.epubScriptRan=true;</script></body></html>',
+            "OPS/two.xhtml": '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Second section</title></head><body><h1>Second section</h1><p>Closing text from the second spine item.</p></body></html>',
+            "OPS/images/pixel.png": base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP2kAAAAASUVORK5CYII=")
+        }
+        if encrypted:
+            files["META-INF/encryption.xml"] = "<encryption/>"
+        for name, value in files.items():
+            archive.writestr(name, value, compress_type=zipfile.ZIP_DEFLATED)
+    return data.getvalue()
 
 def main():
     fixtures = ROOT / "benchmarks/generated"
@@ -156,6 +176,22 @@ def main():
                 assert page.locator("#readingContent img[src*='example.invalid']").count() == 0
                 page.locator("#readingContent .converted-source-link").first.click()
                 page.wait_for_function("document.body.classList.contains('pdf-mode') && document.querySelector('#pdfViewMode').value==='scroll' && document.querySelector('#pdfDocumentTitle').textContent.includes('image-only-0')")
+                # Import real compressed EPUB bytes, preserving spine order and local art.
+                page.locator("#unifiedFile").set_input_files({"name": "fixture.epub", "mimeType": "application/epub+zip", "buffer": epub_fixture()})
+                page.wait_for_selector("#readingContent h1:has-text('Second section')", state="visible")
+                assert page.locator("#unifiedHtmlTitle").inner_text() == "EPUB reader fixture"
+                assert page.locator("#readingContent h1").all_text_contents() == ["First section", "Second section"]
+                assert page.locator("#readingContent strong").inner_text() == "bold phrase"
+                assert page.locator("#readingContent img[src^='data:image/png;base64,']").count() == 1
+                assert page.locator("#readingContent img[src*='example.invalid']").count() == 0
+                assert page.locator("#readingContent").inner_text().find("Local caption") >= 0
+                assert page.evaluate("window.epubScriptRan === undefined")
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_selector("#readingContent h1:has-text('Second section')", state="visible")
+                assert page.locator("#unifiedHtmlTitle").inner_text() == "EPUB reader fixture"
+                page.locator("#unifiedFile").set_input_files({"name": "encrypted.epub", "mimeType": "application/epub+zip", "buffer": epub_fixture(True)})
+                page.wait_for_function("document.querySelector('#unifiedLibraryStatus').textContent.includes('Encrypted or font-obfuscated')")
+                assert page.locator("#unifiedHtmlTitle").inner_text() == "EPUB reader fixture"
                 assert not errors, errors
                 print(f"Browser smoke passed: {size['width']}x{size['height']}", flush=True)
                 context.close()
