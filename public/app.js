@@ -1108,7 +1108,7 @@
   }
 
   function bindEvents() {
-    window.addEventListener('folio:pdf-theme-change', event => { const theme = event.detail?.theme; if (['washi','xuan','library','zen','moonlit'].includes(theme)) updateSetting('theme', theme); });
+    window.addEventListener('folio:pdf-theme-change', event => { const theme = event.detail?.theme; if (['washi','xuan','library','zen','moonlit'].includes(theme)) { if (typeof event.detail.trueBlack === 'boolean') settings.trueBlack = event.detail.trueBlack; updateSetting('theme', theme); } });
     $('#importForm').addEventListener('submit', event => {
       event.preventDefault();
       loadBook($('#bookUrl').value);
