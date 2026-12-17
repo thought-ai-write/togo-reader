@@ -79,8 +79,15 @@ def main():
                 page.wait_for_function("""() => {const id=localStorage.getItem('folio-last-pdf-id-v1');const state=JSON.parse(localStorage.getItem('folio-pdf-states-v1')||'{}')[id];return state?.readingAnchor?.kind==='text' && state.readingAnchor.offset>0;}""")
                 saved_column = page.locator("#pdfViewport").evaluate("(el) => Math.round(el.scrollLeft/el.clientWidth)")
                 page.wait_for_function("""() => {const id=localStorage.getItem('folio-last-pdf-id-v1');const state=JSON.parse(localStorage.getItem('folio-pdf-states-v1')||'{}')[id];return state?.readingAnchor?.bookPosition?.column>0;}""")
+                def resume_snapshot():
+                    return page.evaluate("""() => {const v=document.querySelector('#pdfViewport');const id=localStorage.getItem('folio-last-pdf-id-v1');const state=JSON.parse(localStorage.getItem('folio-pdf-states-v1')||'{}')[id];return {mode:state?.viewMode,book:state?.settings?.bookLayout,anchor:state?.readingAnchor,active:v.classList.contains('pdf-book-active'),busy:v.getAttribute('aria-busy'),left:v.scrollLeft,width:v.clientWidth,scrollWidth:v.scrollWidth,rendered:document.querySelectorAll('#pdfReflowContent [data-rendered="true"]').length};}""")
+                print("Resume before reload:", resume_snapshot(), flush=True)
                 page.reload(wait_until="domcontentloaded")
-                page.wait_for_function("document.querySelector('#pdfViewport').classList.contains('pdf-book-active') && document.querySelector('#pdfViewport').getAttribute('aria-busy') !== 'true' && document.querySelector('#pdfViewport').scrollLeft > 100")
+                try:
+                    page.wait_for_function("document.querySelector('#pdfViewport').classList.contains('pdf-book-active') && document.querySelector('#pdfViewport').getAttribute('aria-busy') !== 'true' && document.querySelector('#pdfViewport').scrollLeft > 100")
+                except Exception:
+                    print("Resume after failed reload:", resume_snapshot(), "page errors:", errors, flush=True)
+                    raise
                 assert page.locator("#pdfViewport").evaluate("(el) => Math.round(el.scrollLeft/el.clientWidth)") == saved_column
                 page.locator("#pdfPreviousPage").click()
                 page.wait_for_function("document.querySelector('#pdfViewport').scrollLeft < 100")
