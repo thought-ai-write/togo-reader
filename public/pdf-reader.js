@@ -1,3 +1,4 @@
+import {bookWindow,bookColumn,columnForRect} from './book-pagination.mjs';
 import { inferFontStyle, collectStyleSpans, styledSlice } from './document-formatting.mjs';
 import { assessOcrResult } from './document-quality.mjs';
 import { normalizeAnchor, resolveTextOffset, lineAwareTurn, recordJump, traverseJump } from './reading-navigation.mjs';
@@ -54,7 +55,7 @@ const FONT_CHOICES = [
 const FONT_BY_VALUE = Object.fromEntries(FONT_CHOICES.map(font => [font.value, font]));
 const defaultSettings = {
   theme: 'zen', trueBlack: false, font: 'literary', fontSize: 19, lineHeight: 1.6,
-  textWidth: 720, textAlign: 'left', paragraphSpacing: 1.35, pageTurns: true, readingMargins: 'normal'
+  textWidth: 720, textAlign: 'left', paragraphSpacing: 1.35, pageTurns: true, readingMargins: 'normal', bookLayout: false
 };
 function safeParse(key, fallback) {
   try { const value = localStorage.getItem(key); return value ? JSON.parse(value) : fallback; }
@@ -76,6 +77,7 @@ function normalizeSettings(value) {
     textAlign: ['left', 'justify'].includes(raw.textAlign) ? raw.textAlign : 'left',
     paragraphSpacing: clamp(raw.paragraphSpacing ?? defaultSettings.paragraphSpacing, 0.5, 2.2),
     pageTurns: raw.pageTurns !== false,
+    bookLayout: raw.bookLayout === true,
     readingMargins: ['narrow','normal','wide'].includes(raw.readingMargins) ? raw.readingMargins : 'normal'
   };
 }
@@ -90,6 +92,7 @@ let currentFileArrayBuffer = null;
 let currentPage = 1;
 let visitedPdfPages = new Set();
 let jumpHistory={back:[],forward:[]}, pendingResume=null, restoringAnchor=false, navigationGeneration=0;
+let bookState={start:0,end:0,token:0,promise:null}, layoutTimer=0, layoutAnchor=null;
 let zoomMode = 'width';
 let viewMode = 'scroll';
 let technicalRenderToken = 0;
@@ -157,6 +160,7 @@ function showPdfError(message) {
 function setPdfMode(active, persistMode = true) {
   if (active && !document.body.classList.contains('pdf-mode')) {window.FolioHtmlLibrary?.savePosition();window.FolioHtmlLibrary?.closePanels();sourceHtmlTitle = window.folioHtmlTitle || document.title;}
   if(active)document.body.classList.remove('universal-html-mode');
+  else{clearTimeout(layoutTimer);layoutAnchor=null;clearBookLayout();document.body.classList.remove('reader-immersive');$('#readerExitImmersive').hidden=true;}
   document.body.classList.toggle('pdf-mode', Boolean(active));
   $('#pdfReaderShell').hidden = !active;
   $('.reader-inner').hidden = Boolean(active);
@@ -193,6 +197,7 @@ function applyPdfSettings() {
   $$('.pdf-theme-choice').forEach(button => button.classList.toggle('selected', button.dataset.value === (pdfSettings.theme === 'moonlit' && pdfSettings.trueBlack ? 'oled' : pdfSettings.theme)));
 }
 function savePdfSettings() {
+  const anchor=layoutAnchor||((pdfDocument&&readingReflow()&&!bookState.promise&&!restoringAnchor)?captureReadingAnchor():null);
   writeLocal(PDF_SETTINGS_KEY, pdfSettings);
   if (currentRecord) {
     const states = safeParse(PDF_STATES_KEY, {});
@@ -201,6 +206,8 @@ function savePdfSettings() {
     writeLocal(PDF_STATES_KEY, states);
   }
   applyPdfSettings();
+  if(bookActive())measureBookLayout();
+  scheduleLayoutRestore(anchor);
 }
 function notify(message) {
   setStatus(message);
@@ -341,7 +348,7 @@ function readPdfState(id) {
   return states && typeof states[id] === 'object' ? states[id] : {};
 }
 function persistPdfState() {
-  if (!currentRecord || !pdfDocument || pendingResume || restoringAnchor || $('#pdfViewport').hidden || !document.body.classList.contains('pdf-mode')) return;
+  if (!currentRecord || !pdfDocument || pendingResume || restoringAnchor || layoutAnchor || bookState.promise || $('#pdfViewport').hidden || !document.body.classList.contains('pdf-mode')) return;
   const states = safeParse(PDF_STATES_KEY, {});
   const previous = states[currentRecord.id] && typeof states[currentRecord.id] === 'object' ? states[currentRecord.id] : {};
   const readingAnchor=captureReadingAnchor();
@@ -733,6 +740,7 @@ function observeReflowAnchor(section) {
   reflowObservedTargets.set(page, target);
 }
 function observeReflowPages() {
+  if(wantsBook())return;
   if (reflowObserver) reflowObserver.disconnect();
   if (reflowLazyObserver) reflowLazyObserver.disconnect();
   reflowObservedTargets = new Map();
@@ -782,8 +790,9 @@ let reflowJumpToken = 0;
 function readingReflow(){return ['reflow','smart'].includes(viewMode);}
 function updateReadingControls(){
   const turns=readingReflow()&&pdfSettings.pageTurns;
+  const screenSetting=$('#pdfPageTurns');if(screenSetting)screenSetting.disabled=pdfSettings.bookLayout;
   for(const [id,direction] of [['pdfPreviousPage','Previous'],['pdfNextPage','Next']]){
-    const button=$('#'+id);if(button){const label=direction+(turns?' screen':' PDF page');button.title=label;button.setAttribute('aria-label',label);}
+    const button=$('#'+id);if(button){const label=direction+(readingReflow()&&pdfSettings.bookLayout?' book page':turns?' screen':' PDF page');button.title=label;button.setAttribute('aria-label',label);}
   }
   const field=$('#pdfPageInput');if(field){field.title='Jump to original PDF page';field.setAttribute('aria-label','Original PDF page');}
 }
@@ -797,8 +806,133 @@ function textRangeAt(nodes,offset){
   for(const node of nodes){if(left<node.length){const range=document.createRange();range.setStart(node,left);range.setEnd(node,left+1);return range;}left-=node.length;}
   return null;
 }
+function bookActive(){return $('#pdfViewport').classList.contains('pdf-book-active');}
+function wantsBook(){return readingReflow()&&pdfSettings.bookLayout;}
+function clearBookLayout(){
+  bookState={start:0,end:0,token:bookState.token+1,promise:null};
+  const viewport=$('#pdfViewport');
+  viewport.classList.remove('pdf-book-active');viewport.removeAttribute('aria-busy');viewport.scrollLeft=0;
+  for(const section of $$('.pdf-reflow-page[data-book-outside]', $('#pdfReflowContent')))delete section.dataset.bookOutside;
+}
+function measureBookLayout(){
+  const viewport=$('#pdfViewport'),host=$('#pdfReflowContent');
+  host.style.setProperty('--book-height',Math.max(100,viewport.clientHeight)+'px');
+  host.style.setProperty('--book-width',Math.max(1,viewport.clientWidth)+'px');
+  const minimum=({narrow:12,normal:20,wide:30})[pdfSettings.readingMargins]||20;
+  host.style.setProperty('--book-side',Math.max(minimum,(viewport.clientWidth-Math.min(pdfSettings.textWidth,viewport.clientWidth-2*minimum))/2)+'px');
+  alignBookExtent();
+}
+function alignBookExtent(){
+  if(!bookActive())return;
+  const v=$('#pdfViewport'),host=$('#pdfReflowContent'),width=v.clientWidth,left=v.scrollLeft;
+  if(!width)return;
+  host.style.removeProperty('--book-extent');
+  const extent=Math.ceil(v.scrollWidth/width)*width;
+  host.style.setProperty('--book-extent',extent+'px');
+  v.scrollLeft=bookColumn(left,width,v.scrollWidth-width);
+}
+function bookScrollTo(rect){
+  const v=$('#pdfViewport');
+  if(!rect)return;
+  v.scrollTo({left:columnForRect(rect,v.getBoundingClientRect(),v.scrollLeft,v.clientWidth,v.scrollWidth-v.clientWidth),top:0,behavior:'instant'});
+}
+function captureBookAnchor(){
+  const v=$('#pdfViewport'),frame=v.getBoundingClientRect();
+  const visible=r=>r.width>0&&r.height>0&&r.right>frame.left+1&&r.left<frame.right-1&&r.bottom>frame.top&&r.top<frame.bottom;
+  const candidates=[];
+  for(const section of $$('.pdf-reflow-page:not([data-book-outside])', $('#pdfReflowContent'))){
+    for(const element of section.querySelectorAll('.pdf-reflow-paragraph,.pdf-reading-figure')){
+      if(element.matches('.pdf-reflow-paragraph')&&element.closest('figure'))continue;
+      const rect=[...element.getClientRects()].filter(visible).sort((a,b)=>a.top-b.top||a.left-b.left)[0];
+      if(rect)candidates.push({element,rect,page:Number(section.dataset.page)});
+    }
+  }
+  candidates.sort((a,b)=>a.rect.top-b.rect.top||a.rect.left-b.rect.left);
+  for(const entry of candidates){
+    const {element,page}=entry;
+    if(element.matches('figure')){
+      const figures=[...element.closest('.pdf-reflow-page').querySelectorAll('.pdf-reading-figure')];
+      return normalizeAnchor({page,kind:'source',paragraph:figures.indexOf(element),fraction:0},pdfDocument.numPages);
+    }
+    const nodes=paragraphTextNodes(element),text=nodes.map(n=>n.textContent).join('');
+    if(!text.length)continue;
+    let lo=0,hi=text.length-1;
+    while(lo<hi){const mid=Math.floor((lo+hi)/2),r=textRangeAt(nodes,mid)?.getBoundingClientRect();if(r&&r.right<=frame.left+1)lo=mid+1;else hi=mid;}
+    const rect=textRangeAt(nodes,lo)?.getBoundingClientRect();
+    if(rect&&visible(rect))return normalizeAnchor({page,kind:'text',paragraph:Number(element.dataset.paragraphIndex),offset:lo,quote:text.slice(lo,lo+64),fraction:0,inset:0},pdfDocument.numPages);
+  }
+  return normalizeAnchor({page:currentPage,kind:'source',fraction:0},pdfDocument.numPages);
+}
+async function prepareBookWindow(page){
+  if(!wantsBook()||!pdfDocument||!textBlocks.length)return false;
+  const {start,end}=bookWindow(page,pdfDocument.numPages);
+  if(bookActive()&&bookState.start===start&&bookState.end===end){if(bookState.promise)await bookState.promise;return bookActive()&&bookState.start===start;}
+  const doc=pdfDocument,token=bookState.token+1,v=$('#pdfViewport');
+  bookState={start,end,token,promise:null};
+  reflowObserver?.disconnect();reflowObserver=null;
+  reflowLazyObserver?.disconnect();reflowLazyObserver=null;
+  v.classList.add('pdf-book-active');v.setAttribute('aria-busy','true');v.scrollLeft=0;v.scrollTop=0;
+  for(const section of $$('.pdf-reflow-page', $('#pdfReflowContent'))){
+    const outside=Number(section.dataset.page)<start||Number(section.dataset.page)>end;
+    if(outside)section.dataset.bookOutside='true';else delete section.dataset.bookOutside;
+  }
+  measureBookLayout();
+  const work=(async()=>{
+    for(let n=start;n<=end;n++){
+      if(doc!==pdfDocument||bookState.token!==token||!wantsBook())return false;
+      await ensureReflowPage(n);
+    }
+    if(doc!==pdfDocument||bookState.token!==token||!wantsBook())return false;
+    if(document.fonts?.ready)await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,500))]);
+    if(bookState.token!==token||doc!==pdfDocument)return false;
+    measureBookLayout();
+    await new Promise(r=>requestAnimationFrame(r));
+    return bookState.token===token&&doc===pdfDocument;
+  })();
+  bookState.promise=work;
+  try{return await work;}finally{if(bookState.token===token){bookState.promise=null;v.removeAttribute('aria-busy');}}
+}
+async function restoreBookAnchor(anchor){
+  const doc=pdfDocument;
+  if(!await prepareBookWindow(anchor.page)||doc!==pdfDocument||!wantsBook()||anchor.page<bookState.start||anchor.page>bookState.end)return;
+  const section=$('.pdf-reflow-page[data-page="'+anchor.page+'"]', $('#pdfReflowContent'));
+  if(!section)return;
+  let rect=null;
+  if(anchor.kind==='text'){
+    let para=section.querySelector('.pdf-reflow-paragraph[data-paragraph-index="'+anchor.paragraph+'"]');
+    if(anchor.quote&&(!para||!para.textContent.includes(anchor.quote))){
+      const matches=[...section.querySelectorAll('.pdf-reflow-paragraph')].filter(p=>p.textContent.includes(anchor.quote));
+      if(matches.length===1)para=matches[0];
+    }
+    if(para){const nodes=paragraphTextNodes(para),text=nodes.map(n=>n.textContent).join('');rect=textRangeAt(nodes,resolveTextOffset(text,anchor))?.getBoundingClientRect();}
+  }
+  if(!rect){
+    const element=anchor.kind==='source'&&anchor.paragraph!==null?section.querySelectorAll('.pdf-reading-figure')[anchor.paragraph]:null;
+    const target=element||reflowPageAnchor(section)||section;
+    rect=target.getClientRects()[0]||target.getBoundingClientRect();
+  }
+  bookScrollTo(rect);updateCurrentPage(anchor.page,false);
+}
+function scheduleLayoutRestore(anchor){
+  if(!anchor||!pdfDocument)return;
+  layoutAnchor=anchor;
+  clearTimeout(layoutTimer);
+  layoutTimer=setTimeout(()=>{const target=layoutAnchor;layoutAnchor=null;if(!pdfDocument)return;
+    if(bookActive()&&!wantsBook()){clearBookLayout();observeReflowPages();}
+    void restoreReadingAnchor(target).catch(()=>notify('Reading position could not be restored exactly.'));
+  },120);
+}
+function setReaderImmersive(active){
+  const anchor=pdfDocument&&!bookState.promise?captureReadingAnchor():null;
+  document.body.classList.toggle('reader-immersive',Boolean(active));
+  $('#readerExitImmersive').hidden=!active;
+  $('#pdfViewport').focus({preventScroll:true});
+  if(bookActive())measureBookLayout();
+  scheduleLayoutRestore(anchor);
+}
 function captureReadingAnchor(){
   if(!pdfDocument)return null;
+  if(bookActive())return captureBookAnchor();
   const viewport=$('#pdfViewport'),v=viewport.getBoundingClientRect();
   const fallback={page:currentPage,kind:'source',fraction:0};
   if(!v.height||viewport.hidden)return normalizeAnchor(fallback,pdfDocument.numPages);
@@ -846,6 +980,7 @@ async function restoreReadingAnchor(raw){
   const doc=pdfDocument,token=++navigationGeneration;
   restoringAnchor=true;
   try{
+    if(wantsBook()){await restoreBookAnchor(anchor);return;}
     if(readingReflow()){await ensureReflowPage(anchor.page);if(doc!==pdfDocument||token!==navigationGeneration)return;}
     goToPage(anchor.page,false);
     if(!readingReflow()&&viewMode!=='technical')await renderPage(anchor.page);
@@ -876,6 +1011,7 @@ function resumeAfterPreparation(){
 }
 function jumpToPage(page){
   if(!pdfDocument||!Number.isFinite(page))return;
+  clearTimeout(layoutTimer);layoutAnchor=null;
   const from=captureReadingAnchor();
   const target={page:Math.round(clamp(page,1,pdfDocument.numPages)),kind:'source'};
   jumpHistory=recordJump(jumpHistory,from,target,pdfDocument.numPages);
@@ -919,14 +1055,32 @@ function visibleReadingBoxes(viewport){
 }
 function turnReadingScreen(direction){
   if(!pdfDocument)return;
+  if(wantsBook()){void turnBookPage(direction).catch(()=>notify('Book page could not be prepared.'));return;}
   if(!readingReflow()||!pdfSettings.pageTurns){jumpToPage(currentPage+direction);return;}
   const viewport=$('#pdfViewport');
   const top=lineAwareTurn(viewport.scrollTop,viewport.clientHeight,viewport.scrollHeight-viewport.clientHeight,direction,visibleReadingBoxes(viewport));
   viewport.scrollTo({top,behavior:'auto'});queuePositionSave();
 }
+async function turnBookPage(direction){
+  if(bookState.promise||!await prepareBookWindow(currentPage))return;
+  alignBookExtent();
+  const v=$('#pdfViewport'),width=v.clientWidth,max=Math.max(0,v.scrollWidth-width);
+  const left=bookColumn(v.scrollLeft,width,max);
+  if(direction>0&&left>=max-2){
+    if(bookState.end>=pdfDocument.numPages)return;
+    const next=bookState.end+1;
+    if(await prepareBookWindow(next)){v.scrollLeft=0;updateCurrentPage(next);}
+  }else if(direction<0&&left<=2){
+    if(bookState.start<=1)return;
+    const previous=bookState.start-1;
+    if(await prepareBookWindow(previous)){v.scrollLeft=Math.max(0,v.scrollWidth-width);updateCurrentPage(previous);}
+  }else v.scrollTo({left:bookColumn(left+direction*width,width,max),top:0,behavior:'instant'});
+  queuePositionSave();
+}
 function goToPage(pageNumber, smooth = true) {
   if (!pdfDocument) return;
   const page = Math.round(clamp(pageNumber, 1, pdfDocument.numPages));
+  if(wantsBook()){void restoreBookAnchor({page,kind:'source',paragraph:null}).then(()=>queuePositionSave()).catch(()=>notify('Book page could not be prepared.'));return;}
   currentPage = page;
   $('#pdfPageInput').value = String(page);
   if (viewMode === 'single') setPageVisibilityForMode();
@@ -1004,6 +1158,7 @@ function rotatePages() {
   queuePositionSave();
 }
 function updateViewMode(nextMode) {
+  if(bookActive())clearBookLayout();
   viewMode = ['scroll', 'single', 'reflow', 'smart', 'technical'].includes(nextMode) ? nextMode : 'scroll';
   $('#pdfViewMode').value = viewMode;
   updateReadingControls();
@@ -1586,11 +1741,13 @@ function appendReadingFigure(section,pageNumber,region,captionText='',captionInd
       canvas.className='pdf-reading-figure-canvas'; canvas.setAttribute('aria-label',region?'Original illustration from page '+pageNumber:'Original PDF page '+pageNumber);
       await page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,transform:[1,0,0,1,-area.x*scale,-area.y*scale]}).promise;
       if(generation!==token||!figure.isConnected||doc!==pdfDocument)return;
+      placeholder.style.aspectRatio=String(canvas.width/canvas.height);
       placeholder.hidden=true; figure.insertBefore(canvas,caption||open);
+      if(bookActive()&&!bookState.promise)alignBookExtent();
     }catch(_){if(figure.isConnected)placeholder.textContent='Original image unavailable — use original page view.';}
     finally{if(generation===token)figure.dataset.loading='false';}
   };
-  const release=()=>{token++;figure.dataset.loading='false';const canvas=figure.querySelector('canvas');if(canvas){canvas.width=0;canvas.height=0;canvas.remove();}placeholder.hidden=false;};
+  const release=()=>{token++;figure.dataset.loading='false';const canvas=figure.querySelector('canvas');if(canvas){canvas.width=0;canvas.height=0;canvas.remove();}placeholder.hidden=false;if(bookActive()&&!bookState.promise)alignBookExtent();};
   figure._folioRender=render; figure._folioRelease=release;
   if('IntersectionObserver' in window){
     if(!figureObserver)figureObserver=new IntersectionObserver(entries=>{for(const entry of entries){const el=entry.target;if(!el.isConnected){figureObserver.unobserve(el);el._folioRelease();}else if(entry.isIntersecting)void el._folioRender();else el._folioRelease();}}, {root:$('#pdfViewport'),rootMargin:'450px 0px'});
@@ -1678,6 +1835,7 @@ function renderReflowPageContent(section, block) {
   updateReflowBoundaryFlow(block.page);
 }
 function renderReflowBlocks() {
+  clearBookLayout();
   const host = $('#pdfReflowContent');
   if (!textBlocks.length || !host) return;
   figureObserver?.disconnect(); figureObserver = null;
@@ -2180,7 +2338,8 @@ function renderPanel(name, preloadedRecords = null) {
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfTextWidth">Reflow text width</label><output id="pdfTextWidthOut">${pdfSettings.textWidth}px</output></div><input id="pdfTextWidth" type="range" min="320" max="1000" step="20" value="${pdfSettings.textWidth}" data-pdf-setting="textWidth"></div>
       <div class="pdf-setting-row"><label for="pdfTextAlign">Text alignment</label><select id="pdfTextAlign" data-pdf-setting="textAlign"><option value="left" ${pdfSettings.textAlign==='left'?'selected':''}>Left</option><option value="justify" ${pdfSettings.textAlign==='justify'?'selected':''}>Justified</option></select></div>
       <div class="pdf-setting-row"><label for="pdfParagraphSpacing">Paragraph spacing</label><select id="pdfParagraphSpacing" data-pdf-setting="paragraphSpacing"><option value="0.7" ${pdfSettings.paragraphSpacing<0.9?'selected':''}>Compact</option><option value="1.15" ${pdfSettings.paragraphSpacing>=0.9&&pdfSettings.paragraphSpacing<1.5?'selected':''}>Comfortable</option><option value="1.8" ${pdfSettings.paragraphSpacing>=1.5?'selected':''}>Spacious</option></select></div>
-      <div class="pdf-setting-row"><label for="pdfPageTurns">Reading navigation</label><select id="pdfPageTurns" data-pdf-setting="pageTurns"><option value="screen" ${pdfSettings.pageTurns?'selected':''}>Line-aware book turns</option><option value="source" ${!pdfSettings.pageTurns?'selected':''}>Original PDF page jumps</option></select></div>
+      <div class="pdf-setting-row"><label for="pdfBookLayout">Reading layout</label><select id="pdfBookLayout" data-pdf-setting="bookLayout"><option value="continuous" ${!pdfSettings.bookLayout?'selected':''}>Continuous scroll</option><option value="book" ${pdfSettings.bookLayout?'selected':''}>Book pages (experimental)</option></select></div>
+      <div class="pdf-setting-row"><label for="pdfPageTurns">Reading navigation</label><select id="pdfPageTurns" data-pdf-setting="pageTurns" ${pdfSettings.bookLayout?'disabled':''}><option value="screen" ${pdfSettings.pageTurns?'selected':''}>Line-aware book turns</option><option value="source" ${!pdfSettings.pageTurns?'selected':''}>Original PDF page jumps</option></select></div>
       <div class="pdf-setting-row"><label for="pdfReadingMargins">Page margins</label><select id="pdfReadingMargins" data-pdf-setting="readingMargins">${['narrow','normal','wide'].map(v=>`<option value="${v}" ${pdfSettings.readingMargins===v?'selected':''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></div>
       <div class="pdf-setting-row"><label>Reset this document</label><button class="pdf-secondary-button" type="button" id="pdfResetSettings">Reset reading settings</button></div><div class="pdf-panel-note">Font and typography settings affect Smart Reading and Reflow Text. Original PDF pages retain their original layout. Most choices use fonts installed on your device, so the exact appearance can vary between platforms.</div>`;
   } else if (name === 'search') {
@@ -2250,6 +2409,7 @@ async function openPdfBlob(blob, metadata = {}) {
   if (pdfDocument && currentRecord) { if (positionSaveTimer) clearTimeout(positionSaveTimer); positionSaveTimer = 0; persistPdfState(); }
   const generation = ++openGeneration;
   navigationGeneration++;pendingResume=null;restoringAnchor=false;jumpHistory={back:[],forward:[]};
+  clearTimeout(layoutTimer);layoutAnchor=null;clearBookLayout();document.body.classList.remove('reader-immersive');$('#readerExitImmersive').hidden=true;
   extractionGeneration++;
   setPdfMode(true, false);
   closePdfPanel();
@@ -2493,6 +2653,8 @@ function bindEvents() {
   document.addEventListener('click', event => { if (readerMenu.open && !readerMenu.contains(event.target)) readerMenu.open = false; });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') readerMenu.open = false; });
   $('#readerFirstInfo').addEventListener('click', () => openPdfPanel('information'));
+  $('#readerEnterImmersive').addEventListener('click',()=>{closePdfPanel();setReaderImmersive(true);});
+  $('#readerExitImmersive').addEventListener('click',()=>setReaderImmersive(false));
   $('#readerFirstHistory').addEventListener('click',()=>openPdfPanel('history'));
   document.addEventListener('click',event=>{const target=event.target.closest('[data-reading-history]');if(target)moveReadingHistory(Number(target.dataset.readingHistory));});
   $('#readerFirstProgress').addEventListener('click', () => $('#progressOpen').click());
@@ -2592,9 +2754,9 @@ function bindEvents() {
   });
   document.addEventListener('change', event => {
     const target = event.target.closest('[data-pdf-setting]');
-    if (target && ['font', 'textAlign', 'paragraphSpacing','pageTurns','readingMargins'].includes(target.dataset.pdfSetting)) {
+    if (target && ['font', 'textAlign', 'paragraphSpacing','pageTurns','readingMargins','bookLayout'].includes(target.dataset.pdfSetting)) {
       const key = target.dataset.pdfSetting;
-      pdfSettings[key] = key === 'paragraphSpacing' ? Number(target.value) : key==='pageTurns' ? target.value==='screen' : target.value;
+      pdfSettings[key] = key === 'paragraphSpacing' ? Number(target.value) : key==='pageTurns' ? target.value==='screen' : key==='bookLayout' ? target.value==='book' : target.value;
       savePdfSettings();
       const sample = $('#pdfFontSample'); if (sample) sample.style.fontFamily = FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack;
     }
@@ -2649,6 +2811,7 @@ function bindEvents() {
   $('#pdfDockSave').addEventListener('click', saveBookmark);
   $('#pdfDockDisplay').addEventListener('click', () => openPdfPanel('settings'));
   $('#pdfViewport').addEventListener('scroll', () => {
+    if(bookActive()&&!bookState.promise&&!restoringAnchor){const a=captureBookAnchor();if(a&&a.page!==currentPage)updateCurrentPage(a.page,false);}
     if(readingReflow()&&!restoringAnchor&&!pendingResume)queuePositionSave();
     if (viewMode === 'scroll' && pageObserver) {
       if (fallbackScrollRaf) return;
@@ -2659,12 +2822,15 @@ function bindEvents() {
       });
     }
   }, { passive: true });
+  let bookTouch=null;
+  $('#pdfViewport').addEventListener('touchstart',event=>{const t=event.touches[0];bookTouch=bookActive()&&event.touches.length===1?{x:t.clientX,y:t.clientY}:null;},{passive:true});
+  $('#pdfViewport').addEventListener('touchend',event=>{if(!bookTouch)return;const t=event.changedTouches[0],dx=t.clientX-bookTouch.x,dy=t.clientY-bookTouch.y;bookTouch=null;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.6&&!window.getSelection()?.toString())turnReadingScreen(dx<0?1:-1);},{passive:true});
   $('#pdfReflowContent').addEventListener('mouseup', () => window.setTimeout(showSelectionToolbar, 0));
   $('#pdfReflowContent').addEventListener('touchend', () => window.setTimeout(showSelectionToolbar, 100), { passive: true });
   document.addEventListener('selectionchange', () => {
     if (pdfSelectionToolbar && !window.getSelection()?.toString().trim()) pdfSelectionToolbar.hidden = true;
   });
-  window.addEventListener('resize', () => { if (!pdfDocument) return; if (viewMode === 'technical') void renderTechnicalPage(currentPage); else if (!['reflow', 'smart'].includes(viewMode)) rerenderNearbyPages(); }, { passive: true });
+  window.addEventListener('resize', () => { if (!pdfDocument) return; if(bookActive()){const anchor=layoutAnchor||captureBookAnchor();measureBookLayout();scheduleLayoutRestore(anchor);} else if (viewMode === 'technical') void renderTechnicalPage(currentPage); else if (!['reflow', 'smart'].includes(viewMode)) rerenderNearbyPages(); }, { passive: true });
   window.addEventListener('folio:discover-return-pdf', () => restorePdfDiscoverOrigin());
   window.addEventListener('folio:pdf-search-navigate', event => navigatePdfSearch(Number(event.detail?.direction) || 1));
   window.addEventListener('folio:pdf-search-close', () => { pdfSearchMatches = []; pdfSearchMatchIndex = -1; $('#searchMatchNavigator').hidden = true; });
@@ -2679,11 +2845,12 @@ function bindEvents() {
   }
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && activePanel) closePdfPanel();
+    else if(event.key==='Escape'&&document.body.classList.contains('reader-immersive')){setReaderImmersive(false);return;}
     if (!document.body.classList.contains('pdf-mode') || activePanel || !pdfDocument) return;
     const tag = document.activeElement?.tagName?.toLowerCase();
     if (['input','textarea','select','button','summary','a'].includes(tag)||event.altKey||event.ctrlKey||event.metaKey) return;
-    if (event.key === 'ArrowLeft'||(readingReflow()&&pdfSettings.pageTurns&&event.key==='PageUp')) { event.preventDefault(); turnReadingScreen(-1); }
-    if (event.key === 'ArrowRight'||(readingReflow()&&pdfSettings.pageTurns&&event.key==='PageDown')) { event.preventDefault(); turnReadingScreen(1); }
+    if (event.key === 'ArrowLeft'||(readingReflow()&&(pdfSettings.pageTurns||pdfSettings.bookLayout)&&event.key==='PageUp')) { event.preventDefault(); turnReadingScreen(-1); }
+    if (event.key === 'ArrowRight'||(readingReflow()&&(pdfSettings.pageTurns||pdfSettings.bookLayout)&&event.key==='PageDown')) { event.preventDefault(); turnReadingScreen(1); }
     if (event.key === '+' || event.key === '=') { event.preventDefault(); zoomBy(0.1); }
     if (event.key === '-') { event.preventDefault(); zoomBy(-0.1); }
   });

@@ -18,6 +18,18 @@ function pdf(content,withImage=false,withStyles=false){
   const xref='xref\n0 '+objects.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+objects.length+' /Root 1 0 R >>\nstartxref\n'+offset+'\n%%EOF\n';
   return Buffer.concat([...chunks,Buffer.from(xref)]);
 }
+function multiPagePdf(contents){
+  const objects=[null,Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),null,Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')];
+  const ids=[];
+  for(const content of contents){
+    const page=objects.length;ids.push(page+' 0 R');
+    objects.push(Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(page+1)+' 0 R >>'),stream(Buffer.from(content)));
+  }
+  objects[2]=Buffer.from('<< /Type /Pages /Kids ['+ids.join(' ')+'] /Count '+ids.length+' >>');
+  const chunks=[Buffer.from('%PDF-1.4\n')],offsets=[0];let offset=chunks[0].length;
+  for(let i=1;i<objects.length;i++){offsets.push(offset);const part=Buffer.concat([Buffer.from(i+' 0 obj\n'),objects[i],Buffer.from('\nendobj\n')]);chunks.push(part);offset+=part.length;}
+  return Buffer.concat([...chunks,Buffer.from('xref\n0 '+objects.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+objects.length+' /Root 1 0 R >>\nstartxref\n'+offset+'\n%%EOF\n')]);
+}
 export async function generateFixtures(directory){
   await mkdir(directory,{recursive:true});
   const manifest=[];
@@ -44,6 +56,7 @@ export async function generateFixtures(directory){
   await writeFile(join(directory,'navigation-long.pdf'),pdf(navigation));
   const styled=line('A regular sentence.',50,720)+line('A bold sentence.',50,705,12,'F2')+line('An italic sentence.',50,690,12,'F3');
   await writeFile(join(directory,'styled-prose.pdf'),pdf(styled,false,true));
+  await writeFile(join(directory,'book-window.pdf'),multiPagePdf(Array.from({length:7},(_,i)=>line('Source page '+(i+1)+' contains a distinct sentence.',60,720))));
   await writeFile(join(directory,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');return manifest;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const manifest=await generateFixtures(process.argv[2]||'benchmarks/generated');console.log('Generated '+manifest.length+' PDF fixtures.');}
