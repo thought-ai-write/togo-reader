@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeAnchor, resolveTextOffset, screenTurnTop, recordJump, traverseJump } from '../public/reading-navigation.mjs';
+const anchor=(page,quote='',offset=0)=>({page,kind:'text',paragraph:0,offset,quote,fraction:0,inset:0});
+test('screen turn uses the viewport height with one line overlap',()=>assert.equal(screenTurnTop(400,600,3000,1,30),970));
+test('screen turns clamp at document ends',()=>{assert.equal(screenTurnTop(100,600,3000,-1,30),0);assert.equal(screenTurnTop(2900,600,3000,1,30),3000);});
+test('screen turns scale with viewport size',()=>assert.equal(screenTurnTop(0,800,3000,1,30),770));
+test('invalid page anchor is rejected',()=>assert.equal(normalizeAnchor(anchor(500),40),null));
+test('anchor fields are bounded',()=>{const a=normalizeAnchor({...anchor(1,'x'.repeat(200),-10),fraction:5,inset:5000});assert.equal(a.quote.length,80);assert.equal(a.offset,0);assert.equal(a.fraction,1);assert.equal(a.inset,1000);});
+test('unique quote resolves after text re-extraction',()=>assert.equal(resolveTextOffset('New prefix: the original passage',anchor(1,'the original passage',0)),12));
+test('ambiguous quote uses prior offset',()=>assert.equal(resolveTextOffset('one two one two',anchor(1,'one',4)),4));
+test('original position remains intact for a page jump',()=>{const h=recordJump(null,anchor(4,'old',3),anchor(9));assert.equal(h.back[0].quote,'old');assert.equal(h.forward.length,0);});
+test('back then forward restores positions',()=>{const h=recordJump(null,anchor(4,'old',3),anchor(9));const back=traverseJump(h,anchor(9,'new',8),-1);assert.equal(back.target.page,4);assert.equal(back.target.offset,3);const forward=traverseJump(back.history,back.target,1);assert.equal(forward.target.page,9);assert.equal(forward.target.offset,8);});
+test('new jump clears the forward stack',()=>{const h=recordJump({back:[],forward:[anchor(10)]},anchor(4),anchor(7));assert.equal(h.forward.length,0);});
+test('jump history is bounded',()=>{const h=recordJump({back:Array.from({length:80},(_,i)=>anchor(i+1))},anchor(100),anchor(200));assert.equal(h.back.length,40);});
+test('invalid persisted history does not crash',()=>assert.equal(recordJump({back:{},forward:'broken'},anchor(1),anchor(2)).back.length,1));
