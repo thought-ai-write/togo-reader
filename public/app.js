@@ -1,7 +1,8 @@
 (() => {
   'use strict';
 
-  const DEFAULT_URL = 'https://www.gutenberg.org/files/77416/77416-h/77416-h.htm';
+  const LAST_HTML_KEY = 'folio-last-html-id-v1';
+  let restoringHtmlPosition=false;
   const STORAGE = {
     settings: 'folio-settings-v1',
     library: 'folio-library-v1',
@@ -103,8 +104,8 @@
   let resolveActiveRender = null;
   const CACHE_DB_NAME = 'folio-reader-local-books';
   const CACHE_STORE_NAME = 'books';
-  const CACHE_MAX_BOOKS = 8;
-  const CACHE_MAX_ESTIMATED_BYTES = 24 * 1024 * 1024;
+  const CACHE_MAX_BOOKS = 30;
+  const CACHE_MAX_ESTIMATED_BYTES = 64 * 1024 * 1024;
   const CACHE_REFRESH_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
   let bookCacheDbPromise = null;
   const memoryBookCache = new Map();
@@ -220,7 +221,7 @@
               all.onsuccess = () => {
                 const records = all.result || [];
                 let total = records.reduce((sum, item) => sum + (item.estimatedBytes || 0), 0);
-                const removable = records.filter(item => item.key !== recordKey).sort((a, b) => (a.cachedAt || 0) - (b.cachedAt || 0));
+                const removable = records.filter(item => item.key !== recordKey && !item.book?.localImport).sort((a, b) => (a.cachedAt || 0) - (b.cachedAt || 0));
                 let count = records.length;
                 for (const item of removable) {
                   if (count <= CACHE_MAX_BOOKS && total <= CACHE_MAX_ESTIMATED_BYTES) break;
@@ -228,6 +229,7 @@
                   count -= 1;
                   total -= item.estimatedBytes || 0;
                 }
+                if (count > CACHE_MAX_BOOKS || total > CACHE_MAX_ESTIMATED_BYTES) transaction.abort();
               };
             };
           };
@@ -451,136 +453,61 @@
     $('#errorMessage').textContent = message || 'The link could not be fetched.';
   }
 
-  async function loadBook(rawUrl, options = {}) {
-    const url = titleCase(rawUrl);
-    if (!url) { toast('Paste a Project Gutenberg link first.', false); $('#bookUrl').focus(); return null; }
-    if (!/^https:\/\/(?:[a-z0-9-]+\.)*gutenberg\.org\//i.test(url)) {
-      showError('For safety, Folio imports secure HTTPS links hosted on gutenberg.org or its subdomains.');
-      toast('Enter a secure Project Gutenberg URL.', false);
-      return null;
-    }
-
-    try { localStorage.setItem('folio-last-reader-mode-v1', 'html'); } catch (_) { /* storage is optional */ }
-    if (!book || cacheUrlKey(book.sourceUrl) !== cacheUrlKey(url)) {
-      htmlDiscoverOrigin = null; htmlSearchMatches = []; htmlSearchMatchIndex = -1;
-      $('#discoverReturnWrap').hidden = true; $('#searchMatchNavigator').hidden = true;
-    }
-    const requestId = ++loadGeneration;
-    setImportBusy(true, 'Opening…');
-    let cached = null;
-    try { cached = await getCachedBook(url); } catch (_) { cached = null; }
-    if (requestId !== loadGeneration) return null;
-
-    if (cached?.book && !options.forceRefresh) {
-      book = cached.book;
-      currentBlockId = '';
-      currentBlockIndex = 0;
-      currentSection = '';
-      $('#bookUrl').value = book.sourceUrl || url;
-      window.folioHtmlTitle = `${book.title} — Folio Reader`;
-      if (!document.body.classList.contains('pdf-mode')) document.title = window.folioHtmlTitle;
-      const renderPromise = renderBook();
-      upsertLibrary(book);
-      renderSidebarBook();
-      closeModal(false);
-      isLoading = false;
-      setImportBusy(false);
-      const age = Math.max(0, Date.now() - (cached.cachedAt || 0));
-      setImportStatus('Saved on this device · available offline');
-      if (!options.initial && !options.keepPosition) {
-        window.scrollTo({ top: 0, behavior: 'instant' });
-        toast(`Opened saved copy of “${book.title}”.`);
-      } else {
-        const savedPosition = getPositions()[book.sourceUrl];
-        if (savedPosition && savedPosition.scrollY > 250) {
-          renderPromise.then(() => {
-            if (requestId === loadGeneration && book?.sourceUrl === cached.book.sourceUrl) {
-              window.requestAnimationFrame(() => window.scrollTo({ top: savedPosition.scrollY, behavior: 'instant' }));
-            }
-          });
-        } else window.scrollTo({ top: 0, behavior: 'instant' });
-      }
-      if (age > CACHE_REFRESH_AFTER_MS && navigator.onLine) refreshCachedBook(url);
-      return book;
-    }
-
-    isLoading = true;
-    setImportBusy(true, 'Fetching…');
-    setImportStatus('');
-    showLoading();
-    if (options.initial) $('#bookTitle').textContent = 'Opening your reading room…';
-    try {
-      const response = await fetch(`/api/book?url=${encodeURIComponent(url)}`, { headers: { 'Accept': 'application/json' } });
-      let result;
-      try { result = await response.json(); } catch (_) { throw new Error('The server returned an unreadable response. Try again when you are online.'); }
-      if (!response.ok || !result.ok || !result.book) throw new Error(result.error || 'The book could not be imported.');
-      if (requestId !== loadGeneration) return null;
-      book = result.book;
-      currentBlockId = '';
-      currentBlockIndex = 0;
-      currentSection = '';
-      $('#bookUrl').value = book.sourceUrl || url;
-      window.folioHtmlTitle = `${book.title} — Folio Reader`;
-      if (!document.body.classList.contains('pdf-mode')) document.title = window.folioHtmlTitle;
-      const renderPromise = renderBook();
-      upsertLibrary(book);
-      renderSidebarBook();
-      closeModal(false);
-      isLoading = false;
-      setImportBusy(false);
-      setImportStatus('Saving a local copy for faster next time…');
-      void cacheBook(url, book).then(saved => {
-        if (book && cacheUrlKey(book.sourceUrl) === cacheUrlKey(result.book.sourceUrl)) {
-          setImportStatus(saved ? 'Saved on this device · available offline' : 'Opened successfully · local caching unavailable');
-        }
-      });
-      const savedPosition = getPositions()[book.sourceUrl];
-      if (!options.initial && !options.keepPosition) {
-        window.scrollTo({ top: 0, behavior: 'instant' });
-        toast(`Opened “${book.title}”.`);
-      } else if (savedPosition && savedPosition.scrollY > 250) {
-        renderPromise.then(() => {
-          if (requestId === loadGeneration && book?.sourceUrl === result.book.sourceUrl) {
-            window.requestAnimationFrame(() => window.scrollTo({ top: savedPosition.scrollY, behavior: 'instant' }));
-          }
-        });
-      } else window.scrollTo({ top: 0, behavior: 'instant' });
-      return book;
-    } catch (error) {
-      if (requestId !== loadGeneration) return null;
-      isLoading = false;
-      setImportBusy(false);
-      // Check once more in case the book was saved by another tab while this request was running.
-      const fallback = await getCachedBook(url).catch(() => null);
-      if (fallback?.book) {
-        book = fallback.book;
-        currentBlockId = '';
-        currentBlockIndex = 0;
-        currentSection = '';
-        $('#bookUrl').value = book.sourceUrl || url;
-        window.folioHtmlTitle = `${book.title} — Folio Reader`;
-      if (!document.body.classList.contains('pdf-mode')) document.title = window.folioHtmlTitle;
-        renderBook();
-        upsertLibrary(book);
-        renderSidebarBook();
-        setImportStatus('Opened saved copy · network unavailable');
-        if (!options.keepPosition) window.scrollTo({ top: 0, behavior: 'instant' });
-        toast('Opened the saved copy because the network fetch failed.', false);
-        return book;
-      }
-      showError(error?.message || 'The book could not be imported.');
-      if (!options.initial) toast('Could not fetch that book.', false);
-      return null;
-    }
+  function isLocalDocument(url){
+    try{const parsed=new URL(url,location.origin);return parsed.origin===location.origin&&/^\/local-document\/[a-f0-9]{64}$/.test(parsed.pathname)&&!parsed.search&&!parsed.hash;}catch{return false;}
   }
-
-  async function refreshCachedBook(url) {
-    try {
-      const response = await fetch(`/api/book?url=${encodeURIComponent(url)}`, { headers: { 'Accept': 'application/json' } });
-      if (!response.ok) return;
-      const result = await response.json();
-      if (result?.ok && result.book) await cacheBook(url, result.book);
-    } catch (_) { /* The saved copy remains available if refreshing fails. */ }
+  function supportedDocumentUrl(url){
+    if(isLocalDocument(url))return true;
+    try{const parsed=new URL(url);return parsed.protocol==='https:'&&!parsed.username&&!parsed.password;}catch{return false;}
+  }
+  async function loadBook(rawUrl, options = {}) {
+    const url=String(rawUrl||'').trim();
+    if(!supportedDocumentUrl(url)){toast('Choose a file or a public HTTPS webpage.',false);return null;}
+    const requestId=++loadGeneration;
+    setImportBusy(true,'Opening…');
+    let selected=null,stored=false;
+    try{
+      const cached=await getCachedBook(url);
+      if(requestId!==loadGeneration)return null;
+      if(cached?.book&&!options.forceRefresh){selected=cached.book;stored=cached.persistent!==false;}
+      else if(isLocalDocument(url)||options.cachedOnly){
+        if(!cached?.book)throw new Error('Local document is unavailable. Reimport the original file.');
+        selected=cached.book;
+      }else{
+        if(!window.FolioImport)throw new Error('The import tools have not loaded yet.');
+        selected=await window.FolioImport.convertWeb(url);
+        if(requestId!==loadGeneration)return null;
+        stored=await cacheBook(url,selected);
+        if(!stored)memoryBookCache.set(cacheUrlKey(url),{book:selected,cachedAt:Date.now(),persistent:false});
+      }
+      if(requestId!==loadGeneration)return null;
+      if(book&&!document.body.classList.contains('pdf-mode')){lastPositionWrite=0;updateProgress();}
+      const savedPosition=getPositions()[selected.sourceUrl];
+      restoringHtmlPosition=true;
+      window.FolioPDFLibrary?.leave();
+      book=selected;
+      currentBlockId='';currentBlockIndex=0;currentSection='';
+      htmlDiscoverOrigin=null;htmlSearchMatches=[];htmlSearchMatchIndex=-1;
+      $('#discoverReturnWrap').hidden=true;$('#searchMatchNavigator').hidden=true;
+      $('#bookUrl').value=isLocalDocument(selected.sourceUrl)?'':selected.sourceUrl||'';
+      window.folioHtmlTitle=selected.title+' — Folio Reader';document.title=window.folioHtmlTitle;
+      document.body.classList.add('universal-html-mode');
+      $('#unifiedHtmlTitle').textContent=selected.title;
+      try{localStorage.setItem('folio-last-reader-mode-v1','html');localStorage.setItem(LAST_HTML_KEY,selected.sourceUrl);}catch{}
+      const renderPromise=renderBook();
+      upsertLibrary(book);renderSidebarBook();closeModal(false);
+      await renderPromise;
+      if(requestId!==loadGeneration)return null;
+      const anchor=savedPosition?.blockId&&document.getElementById(safeId(savedPosition.blockId));
+      if(options.keepPosition!==false&&savedPosition){
+        if(anchor){const target=anchor.getBoundingClientRect().top+window.scrollY-64;window.scrollTo({top:Math.max(0,target),behavior:'instant'});}
+        else window.scrollTo({top:Math.max(0,Number(savedPosition.scrollY)||0),behavior:'instant'});
+      }else window.scrollTo({top:0,behavior:'instant'});
+      setImportStatus(stored?'Saved on this device':'Session copy · storage unavailable');
+      window.dispatchEvent(new CustomEvent('folio:library-changed'));
+      return book;
+    }catch(error){if(requestId===loadGeneration)toast(error?.message||'Could not open document.',false);return null;}
+    finally{if(requestId===loadGeneration){restoringHtmlPosition=false;isLoading=false;setImportBusy(false);lastPositionWrite=0;updateProgress();}}
   }
 
   function renderBlockMarkup(block, index, isFirstParagraph = false) {
@@ -596,6 +523,8 @@
     }
     if (block.type === 'paragraph') return `<p class="paragraph${isFirstParagraph ? ' first-paragraph' : ''}" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`;
     if (block.type === 'blockquote') return `<blockquote id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</blockquote>`;
+    if (block.type === 'table' || block.type === 'list') return `<div class="imported-${block.type}" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</div>`;
+    if (block.type === 'separator') return `<hr id="${id}" data-block-id="${id}">`;
     if (block.type === 'pre') return `<pre id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</pre>`;
     if (block.type === 'list-item') return `<div class="list-item" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</div>`;
     if (block.type === 'caption') return `<p class="image-caption" id="${id}" data-block-id="${id}">${block.html || escapeHtml(block.text || '')}</p>`;
@@ -618,16 +547,16 @@
     $('#readingFooter').hidden = false;
     $('#errorState').hidden = true;
 
-    const prettyTitle = book.title || 'Untitled Gutenberg book';
+    const prettyTitle = book.title || 'Untitled document';
     $('#bookTitle').textContent = prettyTitle;
-    $('#bookSubtitle').textContent = book.author ? `by ${book.author}` : 'A public-domain book, ready for a quieter read.';
+    $('#bookSubtitle').textContent = book.author ? `by ${book.author}` : 'Imported document';
     $('#wordCount').textContent = `${formatNumber(book.wordCount)} words`;
     $('#readingTime').textContent = `${Math.max(1, Math.ceil((book.wordCount || 0) / 220))} min read`;
     $('#bookDescription').textContent = 'A reading-first edition with adjustable type, spacing, themes, and a clean table of contents.';
-    $('#sourceLink').href = book.sourceUrl || 'https://www.gutenberg.org/';
+    $('#sourceLink').hidden = isLocalDocument(book.sourceUrl); if (!isLocalDocument(book.sourceUrl)) $('#sourceLink').href = book.sourceUrl || '#';
     $('#mobileBookTitle').textContent = prettyTitle;
     $('#sidebarBookTitle').textContent = prettyTitle;
-    $('#sidebarBookAuthor').textContent = book.author || 'Project Gutenberg edition';
+    $('#sidebarBookAuthor').textContent = book.author || 'Document';
     $('#sidebarCoverTitle').innerHTML = escapeHtml(prettyTitle.toUpperCase()).replace(/\s+/g, '<br>');
     $('#sidebarCoverTitle').style.fontSize = prettyTitle.length > 31 ? '6px' : '7px';
 
@@ -845,7 +774,7 @@
   function renderSidebarBook() {
     if (!book) return;
     $('#sidebarBookTitle').textContent = book.title;
-    $('#sidebarBookAuthor').textContent = book.author || 'Project Gutenberg edition';
+    $('#sidebarBookAuthor').textContent = book.author || 'Document';
     $('#mobileBookTitle').textContent = book.title;
     $('#savedCount').textContent = getBookmarks().filter(item => item.url === book.sourceUrl).length;
     const positions = getPositions();
@@ -881,7 +810,7 @@
   }
 
   function updateProgress() {
-    if (!book) return;
+    if (!book || restoringHtmlPosition || document.body.classList.contains('pdf-mode')) return;
     const doc = document.documentElement;
     const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
     const progress = Math.max(0, Math.min(100, (window.scrollY / maxScroll) * 100));
@@ -937,7 +866,8 @@
       author: newBook.author || '',
       wordCount: newBook.wordCount || 0,
       openedAt: Date.now(),
-      saved: Boolean(existing?.saved)
+      saved: Boolean(existing?.saved),
+      format:newBook.format || 'html', localImport:Boolean(newBook.localImport)
     };
     const next = [entry, ...items.filter(item => item.url !== newBook.sourceUrl)].slice(0, 30);
     save(STORAGE.library, next);
@@ -966,7 +896,7 @@
       container.innerHTML = '<div class="library-empty"><strong>Your shelf is empty.</strong>Fetch a book using the link field above. It will appear here for next time.</div>';
       return;
     }
-    container.innerHTML = items.map(item => `<div class="library-item"><div class="library-cover" aria-hidden="true">${item.saved ? '✳' : '◈'}</div><div class="library-book-text"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.author || 'Project Gutenberg')} · ${formatNumber(item.wordCount)} words${item.saved ? ' · Saved' : ''}</small></div><div class="library-item-actions"><button type="button" class="small-action" data-open-library-url="${escapeHtml(item.url)}">Open</button><button type="button" class="small-action remove" title="Remove from library" aria-label="Remove ${escapeHtml(item.title)}" data-remove-library-url="${escapeHtml(item.url)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button></div></div>`).join('');
+    container.innerHTML = items.map(item => `<div class="library-item"><div class="library-cover" aria-hidden="true">${item.saved ? '✳' : '◈'}</div><div class="library-book-text"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.author || 'Document')} · ${formatNumber(item.wordCount)} words${item.saved ? ' · Saved' : ''}</small></div><div class="library-item-actions"><button type="button" class="small-action" data-open-library-url="${escapeHtml(item.url)}">Open</button><button type="button" class="small-action remove" title="Remove from library" aria-label="Remove ${escapeHtml(item.title)}" data-remove-library-url="${escapeHtml(item.url)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button></div></div>`).join('');
   }
 
   function removeLibraryItem(url) {
@@ -1113,7 +1043,7 @@
       event.preventDefault();
       loadBook($('#bookUrl').value);
     });
-    $('#retryImport').addEventListener('click', () => loadBook($('#bookUrl').value || DEFAULT_URL));
+    $('#retryImport').addEventListener('click', () => window.FolioImport?.openLibrary());
     $('#continueReading').addEventListener('click', () => {
       const first = book?.chapters?.[0];
       if (first) jumpToId(first.id);
@@ -1244,6 +1174,7 @@
       if (event.key === 'Escape' && activeModal) closeModal();
       const tag = document.activeElement?.tagName?.toLowerCase();
       const typing = ['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable;
+      if(document.body.classList.contains('pdf-mode'))return;
       if (!typing && !activeModal && event.key === '/') { event.preventDefault(); openModal('search'); }
       if (!typing && !activeModal && event.key === 'ArrowLeft' && !event.altKey && !event.ctrlKey && !event.metaKey) navigateChapter(-1);
       if (!typing && !activeModal && event.key === 'ArrowRight' && !event.altKey && !event.ctrlKey && !event.metaKey) navigateChapter(1);
@@ -1307,7 +1238,7 @@
     try { lastMode = localStorage.getItem('folio-last-reader-mode-v1') || 'pdf'; } catch (_) { /* default mode */ }
     $('#loadingState').hidden = true;
     // Do not fetch a default Gutenberg book on startup. Existing HTML books remain in the library.
-    if (lastMode === 'html') renderLibrary();
+    if (lastMode === 'html') {let last='';try{last=localStorage.getItem(LAST_HTML_KEY)||'';}catch{}if(last)void loadBook(last,{keepPosition:true,cachedOnly:true});else window.addEventListener('DOMContentLoaded',()=>window.FolioImport?.openLibrary(),{once:true});}
   }
 
   // Small stable bridge for the research desk. It exposes navigation and current-document
@@ -1347,7 +1278,7 @@
     async navigateToStudyEntry(entry) {
       if (!entry || entry.type === 'pdf') return false;
       const url = String(entry.sourceUrl || '');
-      if (!/^https:\/\/(?:[a-z0-9-]+\.)*gutenberg\.org\//i.test(url)) return false;
+      if (!supportedDocumentUrl(url)) return false;
       if (!book || cacheUrlKey(book.sourceUrl) !== cacheUrlKey(url)) {
         $('#bookUrl').value = url;
         const opened = await loadBook(url, { keepPosition: true });
@@ -1363,5 +1294,19 @@
     }
   };
 
+  window.FolioHtmlLibrary={
+    list:()=>getLibrary().map(item=>({...item,progress:getPositions()[item.url]?.progress||0})),
+    open:(url,options={})=>loadBook(url,{keepPosition:true,...options}),
+    async openPrepared(value){const stored=await cacheBook(value.sourceUrl,value);memoryBookCache.set(cacheUrlKey(value.sourceUrl),{book:value,cachedAt:Date.now(),persistent:stored});const opened=await loadBook(value.sourceUrl,{keepPosition:true});return Boolean(stored&&opened);},
+    async remove(url){const key=cacheUrlKey(url);for(const [alias,value] of memoryBookCache)if(alias===key||cacheUrlKey(value.book?.sourceUrl)===key)memoryBookCache.delete(alias);const db=await openBookCache();await new Promise((resolve,reject)=>{const tx=db.transaction(CACHE_STORE_NAME,'readwrite');tx.objectStore(CACHE_STORE_NAME).delete(key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});removeLibraryItem(url);window.dispatchEvent(new CustomEvent('folio:library-changed'));},
+    savePosition(){if(book&&!document.body.classList.contains('pdf-mode')){lastPositionWrite=0;updateProgress();}},
+    closePanels:()=>closeModal(false)
+  };
+  $('#unifiedHtmlSearch').addEventListener('click',()=>openModal('search'));
+  $('#unifiedHtmlSettings').addEventListener('click',()=>openModal('settings'));
+  $('#unifiedHtmlSave').addEventListener('click',saveCurrentSpot);
+  $('#unifiedHtmlContents').addEventListener('click',()=>openModal('contents'));
+  $('#unifiedHtmlMarkers').addEventListener('click',()=>openModal('bookmarks'));
+  $('#unifiedHtmlTools').addEventListener('click',()=>openModal('progress'));
   startup();
 })();
