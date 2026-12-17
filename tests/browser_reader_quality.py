@@ -1,0 +1,75 @@
+"""End-to-end reading regression on the built application and installed PDF.js.
+Run npm run build:imports, npm run benchmark:pdf, then this file.
+Requires Python Playwright and Chromium. No remote PDF.js CDN is needed.
+"""
+import sys
+import threading
+from pathlib import Path
+from http.server import ThreadingHTTPServer
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from server import ReaderHandler
+
+class LocalPdfHandler(ReaderHandler):
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in ("/vendor/pdfjs/pdf.mjs", "/vendor/pdfjs/pdf.worker.mjs"):
+            asset = ROOT / "node_modules" / "pdfjs-dist" / "build" / path.rsplit("/", 1)[-1]
+            self._send(200, asset.read_bytes(), "text/javascript; charset=utf-8")
+            return
+        super().do_GET()
+
+def open_pdf(page, file):
+    page.locator("#pdfFileInput").set_input_files(str(file))
+    page.wait_for_function("!document.querySelector('#pdfViewport').hidden && !document.querySelector('#pdfReaderShell').hidden")
+    page.wait_for_function("document.querySelector('#pdfDocumentTitle').textContent.includes(" + repr(file.stem) + ")")
+    page.locator("#pdfViewMode").evaluate("(el) => {el.value='reflow';el.dispatchEvent(new Event('change',{bubbles:true}));}")
+    page.wait_for_selector('#pdfReflowContent .pdf-reflow-page[data-rendered="true"]', state="attached")
+    page.wait_for_function("!document.querySelector('#pdfReflowContent').hidden")
+
+def main():
+    fixtures = ROOT / "benchmarks/generated"
+    if not (fixtures / "prose-0.pdf").exists():
+        raise RuntimeError("Generate benchmark fixtures before running browser tests.")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), LocalPdfHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            for size in [{"width": 1365, "height": 900}, {"width": 390, "height": 844}]:
+                context = browser.new_context(viewport=size, service_workers="block")
+                page = context.new_page()
+                page.set_default_timeout(30000)
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(url, wait_until="domcontentloaded")
+                page.wait_for_function("Boolean(window.FolioPDFLibrary && window.FolioImport)")
+                open_pdf(page, fixtures / "prose-0.pdf")
+                page.wait_for_function("document.querySelector('#pdfReflowContent').textContent.includes('important patterns.')")
+                assert page.locator("#pdfReaderShell .reader-first-toolbar").count() == 1
+                assert page.locator("#pdfViewport").bounding_box()["height"] >= size["height"] * .75
+                # Verify the rendered page really contains extracted, selectable text.
+                text = page.locator("#pdfReflowContent .pdf-reflow-paragraph").all_text_contents()
+                assert any("The study of trade reveals important patterns." in p for p in text), text
+                open_pdf(page, fixtures / "columns-0.pdf")
+                page.wait_for_selector("#pdfReflowContent .pdf-reading-figure canvas", state="visible")
+                assert page.locator("#pdfReflowContent .pdf-smart-fallback").count() > 0
+                open_pdf(page, fixtures / "image-only-0.pdf")
+                page.wait_for_selector("#pdfReflowContent .pdf-reading-figure canvas", state="visible")
+                assert page.locator("#pdfReflowContent [data-pdf-ocr-page]").count() > 0
+                assert not errors, errors
+                print(f"Browser smoke passed: {size['width']}x{size['height']}", flush=True)
+                context.close()
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+if __name__ == "__main__":
+    main()
