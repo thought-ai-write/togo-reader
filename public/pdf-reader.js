@@ -261,7 +261,7 @@ async function cachePdfText(id, blocks) {
     const db = await openPdfDb();
     await new Promise((resolve, reject) => {
       const transaction = db.transaction(PDF_TEXT_STORE, 'readwrite');
-      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 3, blocks, cachedAt: Date.now(), chars: serialized.length });
+      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 4, blocks, cachedAt: Date.now(), chars: serialized.length });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error || new Error('Could not cache extracted text.'));
       transaction.onabort = () => reject(transaction.error || new Error('Could not cache extracted text.'));
@@ -980,13 +980,13 @@ function normalizeReflowProse(text) {
     .replace(/([(\u201c])[ \t]+/g, '$1')
     .replace(/[ \t]+([)\u201d])/g, '$1').trim();
 }
-function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
+function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792, improved = false) {
   const items = (textContent.items || []).filter(item => item && typeof item.str === 'string' && item.str.trim()).map(item => {
     const transform = item.transform || [];
     const x = Number(transform[4]) || 0;
     const y = Number(transform[5]) || 0;
     const fontSize = Math.max(5, Math.abs(Number(transform[3]) || Number(item.height) || 10));
-    return { text: item.str.trim(), x, y, right: x + (Number(item.width) || 0), fontSize };
+    return { text: item.str.trim(), x, y, right: x + (Number(item.width) || 0), fontSize, leadingSpace: /^\s/u.test(item.str), trailingSpace: /\s$/u.test(item.str) };
   });
   if (!items.length) return { paragraphs: [], paragraphKinds: [], layout: 'image', complex: true, reason: 'No selectable text was found.' };
   // PDF.js item order may follow the content stream, so rebuild visual lines first.
@@ -1004,8 +1004,9 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
         lines.push({ ...item });
         continue;
       }
-      const separator = gap > Math.max(1.5, item.fontSize * 0.12) && previous.text && !/[\s\-‐‑]$/.test(previous.text) && !/^[,.;:!?)]/.test(item.text) ? ' ' : '';
+      const separator = (gap > Math.max(1.5, item.fontSize * (improved ? 0.08 : 0.12)) || (improved && (previous.trailingSpace || item.leadingSpace))) && previous.text && !/[\s\-‐‑]$/.test(previous.text) && !/^[,.;:!?)]/.test(item.text) ? ' ' : '';
       previous.text += `${separator}${item.text}`;
+      previous.trailingSpace = item.trailingSpace;
       previous.right = Math.max(previous.right, item.right);
       previous.fontSize = Math.max(previous.fontSize, item.fontSize);
       previous.x = Math.min(previous.x, item.x);
@@ -1064,6 +1065,9 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
   const normalGap = median(gaps.filter(value => value > 0.2 && value < 80));
   const paragraphs = [];
   const paragraphKinds = [];
+  const paragraphBounds = [];
+  const bodyLeft = median(lines.filter(line => line.fontSize <= typicalFont * 1.15).map(line=>line.x));
+  let paragraphTop = orderedLines[0].y;
   let current = orderedLines[0].text.trim();
   let currentStartX = orderedLines[0].x;
   let currentKind = isHeading(orderedLines[0]) ? 'heading' : 'paragraph';
@@ -1073,16 +1077,17 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
     const gap = Math.abs(previous.y - line.y);
     const lineBreak = hasColumns && Math.abs(previous.x - line.x) > usableWidth * 0.25;
     const gapBreak = gap > Math.max(normalGap * 1.8, Math.max(previous.fontSize, line.fontSize) * 1.4);
-    const indentBreak = line.x - currentStartX > Math.max(14, line.fontSize * 1.1) && /[.!?…:;]["')\]]?$/.test(previous.text.trim());
+    const indentBreak = improved && layout === 'prose' ? line.x > bodyLeft + Math.max(10,line.fontSize * .8) && previous.x <= bodyLeft + Math.max(5,line.fontSize * .45) : line.x - currentStartX > Math.max(14, line.fontSize * 1.1) && /[.!?…:;]["')\]]?$/.test(previous.text.trim());
     const headingBreak = (isHeading(line) && line.fontSize > previous.fontSize * 1.08) || isHeading(previous);
     if (lineBreak || gapBreak || indentBreak || headingBreak) {
-      if (current.trim()) { paragraphs.push(current.trim()); paragraphKinds.push(currentKind); }
+      if (current.trim()) { paragraphs.push(current.trim()); paragraphKinds.push(currentKind); paragraphBounds.push({top:paragraphTop,bottom:previous.y}); }
+      paragraphTop = line.y;
       current = line.text.trim();
       currentStartX = line.x;
       currentKind = isHeading(line) ? 'heading' : 'paragraph';
     } else current += `${/[\-‐‑]$/.test(current) ? '' : ' '}${line.text.trim()}`;
   }
-  if (current.trim()) { paragraphs.push(current.trim()); paragraphKinds.push(currentKind); }
+  if (current.trim()) { paragraphs.push(current.trim()); paragraphKinds.push(currentKind); paragraphBounds.push({top:paragraphTop,bottom:orderedLines[orderedLines.length-1].y}); }
   const cleanParagraphs = paragraphs.filter(Boolean);
   const cleanKinds = paragraphKinds.slice(0, cleanParagraphs.length);
   const topText = cleanParagraphs[0] || '';
@@ -1090,7 +1095,37 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
   const headerCandidate = !hasColumns && !likelyTable && orderedLines[0].y >= pageHeight * 0.88 && topText.length > 2 && topText.length < 80 ? normalizeRunningCandidate(topText) : '';
   const lastLine = orderedLines[orderedLines.length - 1];
   const footerCandidate = !hasColumns && !likelyTable && lastLine.y <= pageHeight * 0.12 && bottomText.length > 2 && bottomText.length < 80 ? normalizeRunningCandidate(bottomText) : '';
-  return { paragraphs: cleanParagraphs, paragraphKinds: cleanKinds, layout, complex: hasColumns || likelyTable, reason, headerCandidate, footerCandidate };
+  return { paragraphs: cleanParagraphs, paragraphKinds: cleanKinds, paragraphBounds, layout, complex: hasColumns || likelyTable, reason, headerCandidate, footerCandidate };
+}
+// PDF.js image paint operators provide original image placement. Crop the rendered
+// source instead of reconstructing pixels or guessing chart labels.
+async function findPageVisuals(page, viewport) {
+  const pdfjs = await loadPdfJs();
+  const ops = pdfjs.OPS;
+  if (!ops) return [];
+  const list = await page.getOperatorList();
+  const stack = [];
+  let matrix = [1,0,0,1,0,0];
+  const multiply = (a,b) => [a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+  const found = [];
+  for (let i=0;i<list.fnArray.length;i++) {
+    const op=list.fnArray[i], args=list.argsArray[i] || [];
+    if (op === ops.save) stack.push(matrix.slice());
+    else if (op === ops.restore) matrix=stack.pop() || [1,0,0,1,0,0];
+    else if (op === ops.transform && args.length===6) matrix=multiply(matrix,args);
+    else if (op === ops.paintFormXObjectBegin) { stack.push(matrix.slice()); if(args[0]?.length===6) matrix=multiply(matrix,args[0]); }
+    else if (op === ops.paintFormXObjectEnd) matrix=stack.pop() || [1,0,0,1,0,0];
+    else if (op === ops.paintImageXObject || op === ops.paintInlineImageXObject) {
+      const corners=[[0,0],[1,0],[0,1],[1,1]].map(([x,y])=>viewport.convertToViewportPoint(matrix[0]*x+matrix[2]*y+matrix[4],matrix[1]*x+matrix[3]*y+matrix[5]));
+      const x=Math.max(0,Math.min(...corners.map(c=>c[0]))), y=Math.max(0,Math.min(...corners.map(c=>c[1])));
+      const w=Math.min(viewport.width,Math.max(...corners.map(c=>c[0])))-x, h=Math.min(viewport.height,Math.max(...corners.map(c=>c[1])))-y;
+      if(w < 48 || h < 30 || w*h < viewport.width*viewport.height*.012) continue;
+      const region={x,y,w,h,sourceY:matrix[5]+Math.max(0,matrix[1],matrix[3],matrix[1]+matrix[3])};
+      if(!found.some(r=>Math.abs(r.x-x)<3&&Math.abs(r.y-y)<3&&Math.abs(r.w-w)<3&&Math.abs(r.h-h)<3)) found.push(region);
+      if(found.length>=12) break;
+    }
+  }
+  return found.sort((a,b)=>a.y-b.y);
 }
 async function extractPageText(pageNumber) {
   const cached = textByPage.get(pageNumber);
@@ -1098,12 +1133,14 @@ async function extractPageText(pageNumber) {
   const page = await pdfDocument.getPage(pageNumber);
   const content = await page.getTextContent({ includeMarkedContent: false });
   const viewport = page.getViewport({ scale: 1 });
-  const extracted = extractParagraphs(content, viewport.width, viewport.height);
+  const hasAnchors = (currentPdfState().annotations || []).some(item => item.page === pageNumber);
+  const extracted = extractParagraphs(content, viewport.width, viewport.height, !hasAnchors);
   // Keep the old character offsets for existing annotations. Existing OCR and cached
   // text are not discarded by this upgrade.
-  const hasAnchors = (currentPdfState().annotations || []).some(item => item.page === pageNumber);
   if (!hasAnchors && extracted.layout === 'prose') extracted.paragraphs = extracted.paragraphs.map(normalizeReflowProse);
-  const value = { page: pageNumber, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
+  const corruptText = /[\uFFFD\uE000-\uF8FF]/u.test(extracted.paragraphs.join('')) && (extracted.paragraphs.join('').match(/[\uFFFD\uE000-\uF8FF]/gu) || []).length >= Math.max(5, extracted.paragraphs.join('').length * .08);
+  const visuals = await findPageVisuals(page, viewport).catch(()=>[]);
+  const value = { page: pageNumber, visuals, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
   textByPage.set(pageNumber, value);
   // Keep the in-memory extraction cache bounded. Complete text may be stored separately in IndexedDB.
   if (textByPage.size > 120) {
@@ -1215,8 +1252,9 @@ async function buildReflowText() {
   try {
     const cached = await getPdfTextCache(currentRecord.id);
     if (generation !== extractionGeneration || !pdfDocument) return;
-    if (cached?.schemaVersion === 3 && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
-      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) ? block : pendingTextBlock(index + 1));
+    if ([3,4].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
+      const anchoredPages = new Set((currentPdfState().annotations || []).map(a=>a.page));
+      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 4 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
       textByPage = new Map(textBlocks.filter(block => !block.pending).map(block => [block.page, block]));
       renderReflowBlocks(); observeReflowPages(); goToPage(currentPage, false);
       setStatus(textBlocks.some(block => block.pending) ? 'Saved page text restored · new pages prepare as you read' : 'Reading text restored from local cache');
@@ -1284,7 +1322,7 @@ function updateReflowBoundaryFlow(pageNumber) {
     if (last) {
       last.classList.toggle('pdf-continuation-after', joinsNext);
       const marker = $('.pdf-inline-page-ref', last);
-      if (marker) marker.hidden = false;
+      if (marker) marker.hidden = joinsNext;
     }
   }
 }
@@ -1319,8 +1357,45 @@ async function toggleInlineSource(section, pageNumber, trigger) {
     wrapper.prepend(canvas);
   } catch (_) { if (wrapper.isConnected) caption.textContent = 'Original preview unavailable. Choose original layout from the menu.'; }
 }
+// Render only near the viewport, release canvases after scrolling away.
+let figureObserver;
+function appendReadingFigure(section,pageNumber,region) {
+  const figure=document.createElement('figure'); figure.className='pdf-reading-figure';
+  const placeholder=document.createElement('div'); placeholder.className='pdf-figure-placeholder';
+  placeholder.textContent=region?'Preparing original illustration…':'Preparing original page…';
+  placeholder.style.aspectRatio=region ? String(region.w/region.h) : '0.72';
+  figure.append(placeholder); section.append(figure);
+  const doc=pdfDocument;
+  let token=0;
+  const render=async()=>{
+    if(figure.querySelector('canvas') || figure.dataset.loading==='true' || !figure.isConnected || doc!==pdfDocument) return;
+    figure.dataset.loading='true'; const generation=++token;
+    try{
+      const page=await doc.getPage(pageNumber);
+      if(generation!==token||!figure.isConnected||doc!==pdfDocument)return;
+      const base=page.getViewport({scale:1});
+      const area=region||{x:0,y:0,w:base.width,h:base.height};
+      const scale=Math.min(2,1400/Math.max(1,area.w),Math.sqrt(MAX_CANVAS_PIXELS/Math.max(1,area.w*area.h)));
+      const viewport=page.getViewport({scale});
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.ceil(area.w*scale)); canvas.height=Math.max(1,Math.ceil(area.h*scale));
+      canvas.className='pdf-reading-figure-canvas'; canvas.setAttribute('aria-label',region?'Original illustration from page '+pageNumber:'Original PDF page '+pageNumber);
+      await page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,transform:[1,0,0,1,-area.x*scale,-area.y*scale]}).promise;
+      if(generation!==token||!figure.isConnected||doc!==pdfDocument)return;
+      placeholder.hidden=true; figure.append(canvas);
+    }catch(_){if(figure.isConnected)placeholder.textContent='Original image unavailable — use original page view.';}
+    finally{if(generation===token)figure.dataset.loading='false';}
+  };
+  const release=()=>{token++;figure.dataset.loading='false';const canvas=figure.querySelector('canvas');if(canvas){canvas.width=0;canvas.height=0;canvas.remove();}placeholder.hidden=false;};
+  figure._folioRender=render; figure._folioRelease=release;
+  if('IntersectionObserver' in window){
+    if(!figureObserver)figureObserver=new IntersectionObserver(entries=>{for(const entry of entries){const el=entry.target;if(!el.isConnected){figureObserver.unobserve(el);el._folioRelease();}else if(entry.isIntersecting)void el._folioRender();else el._folioRelease();}}, {root:$('#pdfViewport'),rootMargin:'450px 0px'});
+    figureObserver.observe(figure);
+  }else void render();
+}
 function renderReflowPageContent(section, block) {
   if (!section || !block) return;
+  section.querySelectorAll('.pdf-reading-figure').forEach(el=>{figureObserver?.unobserve(el);el._folioRelease?.();});
   section.replaceChildren();
   section.classList.toggle('pdf-reflow-page-pending', Boolean(block.pending));
   section.dataset.rendered = block.pending ? 'false' : 'true';
@@ -1333,7 +1408,7 @@ function renderReflowPageContent(section, block) {
     if (reflowObserver) observeReflowAnchor(section);
     return;
   }
-  const fallback = (viewMode === 'smart' && block.complex) || !block.text;
+  const fallback = (viewMode === 'smart' && block.complex) || !block.text || block.corruptText;
   const label = document.createElement('div');
   label.className = 'pdf-reflow-page-label';
   const title = document.createElement('span');
@@ -1343,23 +1418,27 @@ function renderReflowPageContent(section, block) {
   source.dataset.pdfShowOriginalPage = String(block.page);
   source.textContent = 'Show original inline';
   label.append(title, source);
-  label.hidden = !fallback;
+  label.hidden = true;
   section.appendChild(label);
   if (fallback) {
     const note = document.createElement('div');
     note.className = 'pdf-smart-fallback';
-    const titleText = !block.text ? 'This page has no selectable text' : (block.layout === 'columns' ? 'Multi-column layout detected' : 'Complex page layout detected');
-    const message = !block.text ? 'It may be a scan or image. Run OCR to make this page searchable and readable as text.' : (block.reason || 'The original layout is safer to preserve for this page.');
+    const titleText = block.corruptText ? 'Text encoding is unreliable' : !block.text ? 'This page has no selectable text' : (block.layout === 'columns' ? 'Multi-column layout detected' : 'Complex page layout detected');
+    const message = block.corruptText ? 'The original page is shown below. OCR can recover readable text where possible.' : !block.text ? 'It may be a scan or image. Run OCR to make this page searchable and readable as text.' : (block.reason || 'The original layout is safer to preserve for this page.');
     const strong = document.createElement('strong'); strong.textContent = titleText;
     const paragraph = document.createElement('p'); paragraph.textContent = message;
     const actions = document.createElement('div'); actions.className = 'pdf-fallback-actions';
     const original = document.createElement('button'); original.type = 'button'; original.className = 'pdf-primary-button'; original.dataset.pdfShowOriginalPage = String(block.page); original.textContent = 'Show original inline';
     const ocr = document.createElement('button'); ocr.type = 'button'; ocr.className = 'pdf-secondary-button'; ocr.dataset.pdfOcrPage = String(block.page); ocr.textContent = block.text ? 'OCR this page' : 'Recognize text (OCR)';
-    actions.append(original, ocr); note.append(strong, paragraph, actions); section.appendChild(note);
+    actions.append(ocr); note.append(strong, paragraph, actions); section.appendChild(note);
+    appendReadingFigure(section, block.page, null);
     section.dataset.flow = 'block';
   } else {
     section.dataset.flow = 'prose';
+    const visuals = (block.visuals || []).slice();
     block.paragraphs.forEach((paragraph, paragraphIndex) => {
+      const bounds = block.paragraphBounds?.[paragraphIndex];
+      while (visuals.length && bounds && visuals[0].sourceY >= bounds.top) appendReadingFigure(section, block.page, visuals.shift());
       if (!String(paragraph || '').trim()) return;
       const p = document.createElement('p');
       const isHeading = block.paragraphKinds?.[paragraphIndex] === 'heading';
@@ -1369,7 +1448,8 @@ function renderReflowPageContent(section, block) {
       p.innerHTML = renderAnnotatedText(paragraph, block.page, paragraphIndex);
       section.appendChild(p);
     });
-    const lastParagraph = $('.pdf-reflow-paragraph:last-of-type', section);
+    for (const region of visuals) appendReadingFigure(section, block.page, region);
+    const lastParagraph = $('.pdf-reflow-paragraph', section).at(-1);
     if (lastParagraph) {
       const marker = document.createElement('button');
       marker.type = 'button';
@@ -1390,6 +1470,7 @@ function renderReflowPageContent(section, block) {
 function renderReflowBlocks() {
   const host = $('#pdfReflowContent');
   if (!textBlocks.length || !host) return;
+  figureObserver?.disconnect(); figureObserver = null;
   host.innerHTML = '';
   const fragment = document.createDocumentFragment();
   textBlocks.forEach((block, pageIndex) => {
@@ -1777,7 +1858,7 @@ async function buildPdfSkimGuide() {
     const fallback = [];
     try {
       const cachedText = await getPdfTextCache(recordId).catch(() => null);
-      if (cachedText?.schemaVersion === 3 && Array.isArray(cachedText.blocks)) {
+      if ([3,4].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
         cachedText.blocks.forEach((block, index) => { if (block && !block.pending && block.page) textByPage.set(block.page, block); else if (index < numPages) { /* this page will be extracted on demand */ } });
       }
       if (outlineEntries.filter(item => item.page > 0).length) {
@@ -1959,6 +2040,7 @@ async function openPdfBlob(blob, metadata = {}) {
   $('#pdfErrorState').hidden = true;
   $('#pdfEmptyState').hidden = true;
   clearPageObservers();
+  figureObserver?.disconnect(); figureObserver = null;
   if (textCacheWriteTimer) { clearTimeout(textCacheWriteTimer); textCacheWriteTimer = 0; if (currentRecord && textBlocks.length) void cachePdfText(currentRecord.id, textBlocks); }
   textByPage.clear(); textBlocks = []; reflowLoadPromises.clear(); outlineEntries = []; reflowPromise = null; activeSearchQuery = safeParse('folio-pdf-last-query-v1', '');
   pdfSkimItems = []; pdfGeneratedOutline = []; pdfSkimCacheFor = ''; pdfSkimBuildToken++; pdfSkimBuildPromise = null; pdfDiscoverOrigin = null; pdfSearchMatches = []; pdfSearchMatchIndex = -1;
