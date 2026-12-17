@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {assessTextQuality,assessOcrResult,scoreText} from '../public/document-quality.mjs';
+test('ordinary prose and non-Latin text are not flagged',()=>{assert.ok(assessTextQuality([{str:'A book with ordinary prose.'}]).ok);assert.ok(assessTextQuality([{str:'यह एक पुस्तक है।'}]).ok);});
+test('explicit long fragmented letter runs use source fallback',()=>assert.equal(assessTextQuality([{str:'T h i s i s a b r o k e n p a g e'}]).reason,'fragmented character spacing'));
+test('barcode-like glyph streams use source fallback',()=>assert.equal(assessTextQuality([{str:'||||||||||||||||||||'}]).reason,'barcode-like extracted text'));
+test('replacement and private-use characters are detected',()=>assert.equal(assessTextQuality([{str:'hello \ufffd \ue001 world'}]).reason,'unreliable character encoding'));
+test('missing or low OCR confidence is not silently accepted',()=>{assert.equal(assessOcrResult({text:'Text',confidence:40}).accepted,false);assert.equal(assessOcrResult({text:'Text'}).accepted,false);});
+test('accepted OCR keeps paragraph boundaries',()=>{const r=assessOcrResult({text:'First line\ncontinued.\n\nSecond paragraph.',confidence:90});assert.deepEqual(r.paragraphs,['First line continued.','Second paragraph.']);assert.equal(r.review,false);});
+test('OCR at uncertain confidence is labelled',()=>assert.equal(assessOcrResult({text:'Some text',confidence:70}).review,true));
+test('character and word accuracy uses edit distance',()=>{const r=scoreText('one two','one too');assert.equal(r.charErrors,1);assert.equal(r.wordErrors,1);assert.equal(r.wordAccuracy,.5);});
+test('normalization ignores whitespace but not punctuation',()=>{assert.equal(scoreText('One\n two.','One two.').characterAccuracy,1);assert.equal(scoreText('One.','One').charErrors,1);});

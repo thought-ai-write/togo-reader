@@ -69,3 +69,33 @@ Netlify build command: npm run build:imports. The build bundles pinned dependenc
 14 new import-model fixtures passed under native Node 22.16.0; both copied files matched the committed Git blob SHA. 49 prior targeted source/engine/navigation checks passed in a JavaScript harness; app/reader/library/worker/converter/build/service-worker syntax parsed with module syntax excluded or adapted; no duplicate static HTML IDs or missing shelf IDs were found. npm install, dependency bundling, actual Word/Markdown/web conversion, browser integration, full Node/Python suite and real document quality benchmarks remain unverified. No production certification. Keep this as a draft preview until those checks pass.
 
 Next batch: actual document benchmark corpus, advanced conversion comparison, figure/line-break/OCR quality, font evaluation and true independent book pagination. Accounts remain deferred.
+
+## Batch 3 — extraction quality and benchmark gate (schema 7)
+
+- Quality checks reject high-confidence patterns of fragmented Latin letters, barcode-like glyph streams and certain invalid character encodings; the original page remains the source of truth. Detection is heuristic, not a barcode decoder or a universal encoding repair.
+- OCR acceptance now requires a reported confidence of at least 55; accepted text is labelled with the recognizer's estimated confidence and linked to the original. OCR cannot replace a page containing existing highlights. This confidence is not measured character accuracy. OCR remains English and on demand; original images are not semantically reconstructed from OCR.
+- Unclassified artwork (including small images, masks and meaningful unclustered vector drawings) can trigger a full-source fallback. This deliberately trades reflow coverage for source fidelity. No guarantee of detecting all charts or barcodes.
+- Corrected the inline-source preview selector. Schema 7 reprocesses ordinary cached extraction, preserves annotated/OCR pages. Literata Variable (OFL-1.1) is configured as the literary PDF font and as an HTML font option, with local fallbacks. Build bundles CSS, font assets and license; font files are not checked into the source tree.
+
+### Repeatable quality checks
+
+Run:
+```sh
+npm install
+npm run build:imports
+npm run check
+npm run test:engine
+npm run benchmark:pdf
+```
+
+The benchmark creates 30 original CC0-1.0 one-page PDF fixtures and a SHA-256 manifest: five ordinary prose, five embedded raster illustrations, five vector charts, five two-column layouts, five image-only pages, and five deliberately malformed-looking text pages. Its PDF.js runner scores normalized character/word accuracy and paragraph agreement for ordinary prose; complex cases are expected to request fallback; graphical checks count source operators only, not whether the browser places each figure correctly. Reports are written under `benchmarks/generated/`. This is a deterministic regression corpus, not the previously specified 30 independently sourced representative books/papers. That real-world benchmark remains required.
+
+Optional advanced comparison: install Docling in a separate Python environment, generate the fixtures with `node scripts/generate-pdf-fixtures.mjs`, then run `python scripts/benchmark-docling.py`. The trial exports Markdown and JSON and logs conversion status and elapsed time. Review outputs against the same references and figure inventory before selecting a conversion engine. Docling is not a deployed dependency and has not been run here.
+
+The GitHub Actions Reader quality workflow runs dependency installation, font/import build, syntax checks, targeted tests and the PDF.js benchmark on pull requests; it uploads the generated benchmark directory. The CI job is not evidence of success until an actual completed run is inspected.
+
+### Verification and remaining gates
+- 58/58 focused extraction/navigation/quality and PDF source assertions passed in the JavaScript harness before the final small artwork-fallback refinement; the final PDF integration syntax parsed.
+- Generated all 30 actual PDF fixtures with native Node 22 from a Git-blob-verified copy of the generator. PyMuPDF independently opened and rendered all 30 without repair; reference text and declared source drawing/image counts matched where applicable. This validates the fixtures, not the reader's PDF.js reconstruction accuracy or figure placement.
+- Network/DNS constraints prevented npm dependency installation, the real PDF.js benchmark, Docling conversion and full application browser testing. The build configuration, font asset packaging and CI must be validated in a connected environment. No new lockfile was generated.
+- True fixed screen pagination, rich formatting, representative published-document corpus, automated visual fidelity checks and exact browser resume testing remain open. Existing viewport-sized screen turns remain in use. Do not mark this batch production-ready.

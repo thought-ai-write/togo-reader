@@ -1,3 +1,4 @@
+@import url("/vendor/imports/reading-fonts.css");
 @charset "UTF-8";
 :root{--paper:#f7f5ef;--surface:#fffdf8;--surface-2:#f1eee6;--ink:#252a27;--muted:#7b817a;--faint:#a8aaa3;--line:#e5e2d9;--accent:#315c4e;--accent-strong:#224838;--accent-soft:#e7eee8;--gold:#c8a66a;--danger:#a84839;--reader-bg:#f9f7f1;--shadow:0 22px 80px rgba(31,41,34,.16);--radius:18px;--body-font:Georgia,"Times New Roman",serif;--ui-font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--reader-size:19px;--reader-leading:1.85;--reader-width:680px;--reader-spacing:1.2;--reader-align:left;color-scheme:light}
 *{box-sizing:border-box}
@@ -1171,3 +1172,5 @@ body.universal-html-mode .reading-column{padding-top:22px}
 .imported-table{overflow-x:auto;margin:1em 0}.imported-table table{border-collapse:collapse;max-width:100%;font-size:.85em}.imported-table th,.imported-table td{border:1px solid var(--line);padding:.45em;text-align:left}.imported-list{padding-inline-start:1em}.imported-list li{margin:.25em 0}
 @media(max-width:900px){.unified-library{position:fixed;inset:0 auto 0 0;width:min(86vw,320px);height:100dvh;box-shadow:var(--shadow);z-index:90}body.pdf-mode.unified-library-open .reader-main{width:100%}}
 body:not(.pdf-mode):not(.universal-html-mode).unified-library-open .unified-library{position:fixed;inset:0 auto 0 0;z-index:90;box-shadow:var(--shadow)}
+
+.pdf-ocr-notice{font:11px/1.5 system-ui,sans-serif;color:var(--pdf-reflow-muted);margin:.6em 0}.pdf-ocr-notice button{border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer;margin-inline-start:8px}
