@@ -82,6 +82,7 @@ let currentRecord = null;
 let currentBlob = null;
 let currentFileArrayBuffer = null;
 let currentPage = 1;
+let visitedPdfPages = new Set();
 let zoomMode = 'width';
 let viewMode = 'scroll';
 let technicalRenderToken = 0;
@@ -166,8 +167,6 @@ function setPdfMode(active, persistMode = true) {
 }
 function updatePdfTheme() {
   const shell = $('#pdfReaderShell');
-  const globalTheme = (() => { try { const value = JSON.parse(localStorage.getItem('folio-settings-v1') || '{}'); return { theme: ['washi','xuan','library','zen','moonlit'].includes(value.theme) ? value.theme : ({paper:'zen',sepia:'library',night:'moonlit',black:'moonlit'}[value.theme] || pdfSettings.theme), trueBlack: Boolean(value.trueBlack) }; } catch (_) { return { theme: pdfSettings.theme, trueBlack: pdfSettings.trueBlack }; } })();
-  pdfSettings.theme = globalTheme.theme; pdfSettings.trueBlack = globalTheme.trueBlack;
   shell.dataset.pdfTheme = pdfSettings.theme; shell.dataset.trueBlack = String(Boolean(pdfSettings.trueBlack && pdfSettings.theme === 'moonlit'));
   shell.style.setProperty('--pdf-text-size', `${pdfSettings.fontSize}px`);
   shell.style.setProperty('--pdf-line-height', String(pdfSettings.lineHeight));
@@ -176,12 +175,12 @@ function updatePdfTheme() {
   shell.style.setProperty('--pdf-text-align', pdfSettings.textAlign);
   shell.dataset.pdfFont = pdfSettings.font;
   const themeFont = ({ washi: '"Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",Georgia,serif', xuan: '"Songti SC",STSong,SimSun,"Noto Serif CJK SC",Georgia,serif', library: '"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif', zen: 'Georgia,"Times New Roman",serif', moonlit: 'Georgia,"Times New Roman",serif' })[pdfSettings.theme];
-  shell.style.setProperty('--pdf-font-family', pdfSettings.font === 'literary' ? themeFont : (FONT_BY_VALUE[pdfSettings.font]?.stack || themeFont));
+  shell.style.setProperty('--pdf-font-family', pdfSettings.font === 'literary' ? 'Georgia, Cambria, serif' : (FONT_BY_VALUE[pdfSettings.font]?.stack || themeFont));
   shell.classList.toggle('pdf-font-accessible', pdfSettings.font === 'dyslexic');
 }
 function applyPdfSettings() {
   updatePdfTheme();
-  $$('.pdf-theme-choice').forEach(button => button.classList.toggle('selected', button.dataset.value === pdfSettings.theme));
+  $$('.pdf-theme-choice').forEach(button => button.classList.toggle('selected', button.dataset.value === (pdfSettings.theme === 'moonlit' && pdfSettings.trueBlack ? 'oled' : pdfSettings.theme)));
 }
 function savePdfSettings() {
   writeLocal(PDF_SETTINGS_KEY, pdfSettings);
@@ -352,6 +351,7 @@ function persistPdfState() {
   states[currentRecord.id] = {
     ...previous,
     page: currentPage,
+    visitedPages: [...new Set([...(Array.isArray(previous.visitedPages) ? previous.visitedPages : []), ...visitedPdfPages])].filter(n => Number.isInteger(n) && n > 0 && n <= pdfDocument.numPages).slice(0, MAX_PAGES).sort((a,b)=>a-b),
     zoomMode,
     viewMode,
     rotation,
@@ -615,6 +615,7 @@ function updateCurrentPage(pageNumber, save = true) {
   const previousPage = currentPage;
   const next = Math.round(clamp(pageNumber, 1, pdfDocument.numPages));
   if (next !== currentPage) currentPage = next;
+  visitedPdfPages.add(currentPage);
   $('#pdfPageInput').value = String(currentPage);
   const percent = pdfDocument.numPages ? Math.round(currentPage / pdfDocument.numPages * 100) : 0;
   setStatus(`Page ${currentPage} of ${pdfDocument.numPages} · ${percent}%`);
@@ -970,6 +971,15 @@ function median(values) {
 function normalizeRunningCandidate(value) {
   return String(value || '').toLocaleLowerCase().replace(/\d+/g, '#').replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}#' -]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
 }
+// Normalize spacing conservatively; never rewrite words or remove punctuation.
+function normalizeReflowProse(text) {
+  return String(text || '').replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/(\p{L})[ \t]+([,.;:!?])/gu, '$1$2')
+    .replace(/(\p{L})[ \t]+([’'])(?=\p{L})/gu, '$1$2')
+    .replace(/(\p{L}[’'])[ \t]+(?=(?:s|t|re|ve|ll|d|m)\b)/gu, '$1')
+    .replace(/([(\u201c])[ \t]+/g, '$1')
+    .replace(/[ \t]+([)\u201d])/g, '$1').trim();
+}
 function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792) {
   const items = (textContent.items || []).filter(item => item && typeof item.str === 'string' && item.str.trim()).map(item => {
     const transform = item.transform || [];
@@ -1089,6 +1099,10 @@ async function extractPageText(pageNumber) {
   const content = await page.getTextContent({ includeMarkedContent: false });
   const viewport = page.getViewport({ scale: 1 });
   const extracted = extractParagraphs(content, viewport.width, viewport.height);
+  // Keep the old character offsets for existing annotations. Existing OCR and cached
+  // text are not discarded by this upgrade.
+  const hasAnchors = (currentPdfState().annotations || []).some(item => item.page === pageNumber);
+  if (!hasAnchors && extracted.layout === 'prose') extracted.paragraphs = extracted.paragraphs.map(normalizeReflowProse);
   const value = { page: pageNumber, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
   textByPage.set(pageNumber, value);
   // Keep the in-memory extraction cache bounded. Complete text may be stored separately in IndexedDB.
@@ -1270,9 +1284,40 @@ function updateReflowBoundaryFlow(pageNumber) {
     if (last) {
       last.classList.toggle('pdf-continuation-after', joinsNext);
       const marker = $('.pdf-inline-page-ref', last);
-      if (marker) marker.hidden = joinsNext;
+      if (marker) marker.hidden = false;
     }
   }
+}
+// Source previews are rendered only on demand, with a single bounded canvas.
+let inlinePreviewGeneration = 0;
+async function toggleInlineSource(section, pageNumber, trigger) {
+  const existing = section.querySelector('.pdf-inline-original-wrap');
+  const token = ++inlinePreviewGeneration;
+  for (const old of $('.pdf-inline-original-wrap')) old.remove();
+  if (existing) return;
+  if (!pdfDocument) return;
+  const sourceDoc = pdfDocument;
+  const wrapper = document.createElement('figure');
+  wrapper.className = 'pdf-inline-original-wrap';
+  const caption = document.createElement('figcaption');
+  caption.textContent = 'Original page ' + pageNumber + ' · loading…';
+  wrapper.append(caption);
+  section.append(wrapper);
+  try {
+    const page = await sourceDoc.getPage(pageNumber);
+    if (token !== inlinePreviewGeneration || sourceDoc !== pdfDocument || !wrapper.isConnected) return;
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(2, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, base.width * base.height)), 1300 / Math.max(1, base.width));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.className = 'pdf-inline-original';
+    canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+    canvas.setAttribute('aria-label', 'Original PDF page ' + pageNumber);
+    await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
+    if (token !== inlinePreviewGeneration || sourceDoc !== pdfDocument || !wrapper.isConnected) return;
+    caption.textContent = 'Original page ' + pageNumber + ' · figures, maps and layout';
+    wrapper.prepend(canvas);
+  } catch (_) { if (wrapper.isConnected) caption.textContent = 'Original preview unavailable. Choose original layout from the menu.'; }
 }
 function renderReflowPageContent(section, block) {
   if (!section || !block) return;
@@ -1296,7 +1341,7 @@ function renderReflowPageContent(section, block) {
   const source = document.createElement('button');
   source.type = 'button'; source.className = 'pdf-source-page-link';
   source.dataset.pdfShowOriginalPage = String(block.page);
-  source.textContent = 'Show original page ↗';
+  source.textContent = 'Show original inline';
   label.append(title, source);
   label.hidden = !fallback;
   section.appendChild(label);
@@ -1308,7 +1353,7 @@ function renderReflowPageContent(section, block) {
     const strong = document.createElement('strong'); strong.textContent = titleText;
     const paragraph = document.createElement('p'); paragraph.textContent = message;
     const actions = document.createElement('div'); actions.className = 'pdf-fallback-actions';
-    const original = document.createElement('button'); original.type = 'button'; original.className = 'pdf-primary-button'; original.dataset.pdfShowOriginalPage = String(block.page); original.textContent = 'Open original page';
+    const original = document.createElement('button'); original.type = 'button'; original.className = 'pdf-primary-button'; original.dataset.pdfShowOriginalPage = String(block.page); original.textContent = 'Show original inline';
     const ocr = document.createElement('button'); ocr.type = 'button'; ocr.className = 'pdf-secondary-button'; ocr.dataset.pdfOcrPage = String(block.page); ocr.textContent = block.text ? 'OCR this page' : 'Recognize text (OCR)';
     actions.append(original, ocr); note.append(strong, paragraph, actions); section.appendChild(note);
     section.dataset.flow = 'block';
@@ -1332,7 +1377,7 @@ function renderReflowPageContent(section, block) {
       marker.dataset.pdfShowOriginalPage = String(block.page);
       marker.title = `Open original PDF page ${block.page}`;
       marker.setAttribute('aria-label', `Open original PDF page ${block.page}`);
-      marker.textContent = `↗ p.${block.page}`;
+      marker.textContent = `p.${block.page}`;
       lastParagraph.appendChild(marker);
     }
   }
@@ -1541,7 +1586,7 @@ async function runOcrPage(pageNumber) {
 function currentPdfState() {
   return currentRecord ? readPdfState(currentRecord.id) : {};
 }
-function saveBookmark() {
+function saveBookmark(label = '') {
   if (!pdfDocument || !currentRecord) { notify('Open a PDF before saving a place.'); return; }
   const state = currentPdfState();
   const bookmarks = Array.isArray(state.bookmarks) ? state.bookmarks.slice() : [];
@@ -1549,7 +1594,7 @@ function saveBookmark() {
     notify(`Page ${currentPage} is already saved.`);
     return;
   }
-  bookmarks.push({ page: currentPage, label: `Page ${currentPage}`, createdAt: Date.now() });
+  bookmarks.push({ page: currentPage, label: String(label || '').trim().slice(0, 120) || `Page ${currentPage}`, createdAt: Date.now() });
   const states = safeParse(PDF_STATES_KEY, {});
   states[currentRecord.id] = { ...state, page: currentPage, bookmarks: bookmarks.slice(-100), updatedAt: Date.now() };
   writeLocal(PDF_STATES_KEY, states);
@@ -1567,6 +1612,7 @@ function deleteBookmark(index) {
 function openPdfPanel(name = 'import') {
   if (activePanel === 'discover' && name !== 'discover' && pdfSkimBuildPromise) { pdfSkimBuildToken++; pdfSkimBuildPromise = null; }
   activePanel = name;
+  $('#pdfPanelBackdrop').dataset.readerPanel = name;
   renderPanel(name);
   $('#pdfPanelBackdrop').hidden = false;
   document.body.classList.add('pdf-panel-open');
@@ -1810,7 +1856,14 @@ async function buildPdfSkimGuide() {
 function renderPanel(name, preloadedRecords = null) {
   activePanel = name;
   const panel = $('#pdfPanelBody');
-  if (name === 'import') {
+  if (name === 'information') {
+    $('#pdfPanelTitle').textContent = 'Document information';
+    panel.replaceChildren();
+    const title = document.createElement('h3'); title.textContent = $('#pdfDocumentTitle').textContent;
+    const meta = document.createElement('p'); meta.textContent = $('#pdfDocumentMeta').textContent;
+    panel.append(title, meta);
+    if (pdfDocument) { const history = document.createElement('p'); history.textContent = 'Visited pages: ' + visitedPdfPages.size + ' of ' + pdfDocument.numPages + ' (not a measure of pages read).'; panel.append(history); }
+  } else if (name === 'import') {
     $('#pdfPanelTitle').textContent = 'Open a PDF';
     panel.innerHTML = `
       <button type="button" class="pdf-upload-card" id="pdfChooseFile"><span class="pdf-upload-icon">↑</span><span><strong>Choose a PDF from this device</strong><small>Stored locally when browser storage allows · max ${formatBytes(MAX_OPEN_BYTES)}</small></span><span class="pdf-upload-chevron">›</span></button>
@@ -1824,7 +1877,7 @@ function renderPanel(name, preloadedRecords = null) {
     $('#pdfPanelTitle').textContent = 'Display and formatting';
     panel.innerHTML = `
       <div class="pdf-settings-preview"><span>Aa</span><div><strong>Reading appearance</strong><small>Original pages retain their layout. Typography controls apply in Smart Reading and Reflow Text.</small></div></div>
-      <div class="pdf-setting-row"><label>Page surround</label><div class="pdf-theme-options">${[['washi','Japanese Washi'],['xuan','Chinese Xuan'],['library','Scholar’s Library'],['zen','Zen Minimal'],['moonlit','Moonlit Ink']].map(([value,label]) => `<button type="button" class="pdf-theme-choice ${pdfSettings.theme === value ? 'selected' : ''}" data-pdf-setting="theme" data-value="${value}">${label}</button>`).join('')}</div></div>
+      <div class="pdf-setting-row"><label>Page surround</label><div class="pdf-theme-options">${[['washi','Classic Paper'],['xuan','Warm Ivory'],['library','Soft Grey'],['zen','Clean White'],['moonlit','Night'],['oled','OLED']].map(([value,label]) => `<button type="button" class="pdf-theme-choice ${(pdfSettings.theme === 'moonlit' && pdfSettings.trueBlack ? 'oled' : pdfSettings.theme) === value ? 'selected' : ''}" data-pdf-setting="theme" data-value="${value}">${label}</button>`).join('')}</div></div>
       <div class="pdf-setting-row"><label for="pdfFont">Reading font</label><select id="pdfFont" data-pdf-setting="font">${FONT_CHOICES.map(font => `<option value="${font.value}" ${pdfSettings.font===font.value?'selected':''}>${font.label}</option>`).join('')}</select><p class="pdf-font-sample" id="pdfFontSample" style="font-family:${escapeHtml(FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack)}">A careful reader makes room for every word.</p></div>
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfFontSize">Text size</label><output id="pdfFontSizeOut">${pdfSettings.fontSize}px</output></div><input id="pdfFontSize" type="range" min="14" max="34" step="1" value="${pdfSettings.fontSize}" data-pdf-setting="fontSize"></div>
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfLineHeight">Line spacing</label><output id="pdfLineHeightOut">${pdfSettings.lineHeight.toFixed(2)}×</output></div><input id="pdfLineHeight" type="range" min="1.25" max="2.3" step="0.05" value="${pdfSettings.lineHeight}" data-pdf-setting="lineHeight"></div>
@@ -1847,7 +1900,7 @@ function renderPanel(name, preloadedRecords = null) {
     $('#pdfPanelTitle').textContent = 'Saved places';
     if (!pdfDocument) { panel.innerHTML = '<div class="pdf-panel-empty"><p>Open a PDF to save reading positions.</p><button type="button" class="pdf-primary-button" data-pdf-panel="import">Open a PDF</button></div>'; return; }
     const bookmarks = Array.isArray(currentPdfState().bookmarks) ? currentPdfState().bookmarks : [];
-    panel.innerHTML = `<button type="button" class="pdf-upload-card pdf-save-current" id="pdfSaveCurrent"><span class="pdf-upload-icon">⌑</span><span><strong>Save current place</strong><small>Page ${currentPage} of ${pdfDocument.numPages}</small></span><span class="pdf-upload-chevron">+</span></button><div class="pdf-saved-heading"><strong>Saved in this document</strong><span>${bookmarks.length}</span></div>${bookmarks.length ? `<div class="pdf-bookmark-list">${bookmarks.map((item,index)=>`<div class="pdf-bookmark-row"><button type="button" data-pdf-goto-page="${item.page}"><strong>Page ${item.page}</strong><small>${new Date(item.createdAt || Date.now()).toLocaleDateString()}</small></button><button type="button" class="pdf-bookmark-delete" data-pdf-delete-bookmark="${index}" aria-label="Delete bookmark">×</button></div>`).join('')}</div>` : '<div class="pdf-list-empty">No saved places yet. Save a page to find it quickly later.</div>'}`;
+    panel.innerHTML = `<label for="readerFirstMarkerName">Marker name (optional)</label><input id="readerFirstMarkerName" class="reader-first-marker-input" maxlength="120" placeholder="e.g. Chapter 4 map"><button type="button" class="pdf-upload-card pdf-save-current" id="pdfSaveCurrent"><span class="pdf-upload-icon">⌑</span><span><strong>Save current place</strong><small>Page ${currentPage} of ${pdfDocument.numPages}</small></span><span class="pdf-upload-chevron">+</span></button><div class="pdf-saved-heading"><strong>Saved in this document</strong><span>${bookmarks.length}</span></div>${bookmarks.length ? `<div class="pdf-bookmark-list">${bookmarks.map((item,index)=>`<div class="pdf-bookmark-row"><button type="button" data-pdf-goto-page="${item.page}"><strong>${escapeHtml(item.label || `Page ${item.page}`)}</strong><small>Page ${item.page} · ${new Date(item.createdAt || Date.now()).toLocaleDateString()}</small></button><button type="button" class="pdf-bookmark-delete" data-pdf-delete-bookmark="${index}" aria-label="Delete bookmark">×</button></div>`).join('')}</div>` : '<div class="pdf-list-empty">No saved places yet. Save a page to find it quickly later.</div>'}`;
   } else if (name === 'notes') {
     $('#pdfPanelTitle').textContent = 'Highlights and notes';
     if (!pdfDocument) { panel.innerHTML = '<div class="pdf-panel-empty"><p>Open a PDF to create highlights and notes.</p><button type="button" class="pdf-primary-button" data-pdf-panel="import">Open a PDF</button></div>'; return; }
@@ -1896,6 +1949,7 @@ async function resolveOutline(pdf) {
   } catch (_) { outlineEntries = []; }
 }
 async function openPdfBlob(blob, metadata = {}) {
+  if (pdfDocument && currentRecord) { if (positionSaveTimer) clearTimeout(positionSaveTimer); positionSaveTimer = 0; persistPdfState(); }
   const generation = ++openGeneration;
   extractionGeneration++;
   setPdfMode(true, false);
@@ -1955,6 +2009,8 @@ async function openPdfBlob(blob, metadata = {}) {
     loadingTask = null;
     const saved = readPdfState(id);
     currentPage = Math.round(clamp(saved.page || 1, 1, pdfDocument.numPages));
+    visitedPdfPages = new Set(Array.isArray(saved.visitedPages) ? saved.visitedPages : []);
+    visitedPdfPages.add(currentPage);
     zoomMode = ['width', 'page'].includes(saved.zoomMode) ? saved.zoomMode : String(clamp(saved.zoomMode || 1, 0.35, 3));
     viewMode = ['scroll', 'single', 'reflow', 'smart', 'technical'].includes(saved.viewMode) ? saved.viewMode : 'scroll';
     rotation = [0, 90, 180, 270].includes(saved.rotation) ? saved.rotation : 0;
@@ -2039,8 +2095,8 @@ async function handleRemoteUrl(raw) {
   }
 }
 function restoreLastPdfIfNeeded() {
-  let mode = 'html', id = '';
-  try { mode = localStorage.getItem(LAST_MODE_KEY) || 'html'; id = localStorage.getItem(LAST_PDF_KEY) || ''; } catch (_) { /* storage may be disabled */ }
+  let mode = 'pdf', id = '';
+  try { mode = localStorage.getItem(LAST_MODE_KEY) || 'pdf'; id = localStorage.getItem(LAST_PDF_KEY) || ''; } catch (_) { /* storage may be disabled */ }
   if (mode !== 'pdf') return;
   setPdfMode(true, false);
   if (id) void loadCachedPdf(id);
@@ -2125,6 +2181,13 @@ window.addEventListener('folio:resume-reading', event => {
 });
 
 function bindEvents() {
+  const readerMenu = $('#readerFirstMenu');
+  readerMenu.addEventListener('click', event => { if (event.target.closest('button') && !event.target.closest('.reader-first-zoom')) readerMenu.open = false; });
+  document.addEventListener('click', event => { if (readerMenu.open && !readerMenu.contains(event.target)) readerMenu.open = false; });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') readerMenu.open = false; });
+  $('#readerFirstInfo').addEventListener('click', () => openPdfPanel('information'));
+  $('#readerFirstProgress').addEventListener('click', () => $('#progressOpen').click());
+  $('#readerFirstLegacy').addEventListener('click', () => { if (pdfDocument) persistPdfState(); setPdfMode(false); $('#libraryOpen').click(); });
   $('#pdfOpenButton').addEventListener('click', () => openPdfPanel('import'));
   $('#pdfPanelClose').addEventListener('click', closePdfPanel);
   $('#pdfPanelBackdrop').addEventListener('click', event => { if (event.target === $('#pdfPanelBackdrop')) closePdfPanel(); });
@@ -2169,7 +2232,7 @@ function bindEvents() {
     const openAnnotationButton = event.target.closest('[data-pdf-open-annotation]');
     if (openAnnotationButton) { void openAnnotation(openAnnotationButton.dataset.pdfOpenAnnotation); return; }
     const showOriginal = event.target.closest('[data-pdf-show-original-page]');
-    if (showOriginal) { const page = Number(showOriginal.dataset.pdfShowOriginalPage); updateViewMode('scroll'); goToPage(page); return; }
+    if (showOriginal) { const page = Number(showOriginal.dataset.pdfShowOriginalPage); const section = showOriginal.closest('.pdf-reflow-page'); if (section) { void toggleInlineSource(section, page, showOriginal); } else { updateViewMode('scroll'); goToPage(page); } return; }
     const ocrButton = event.target.closest('[data-pdf-ocr-page]');
     if (ocrButton) { void runOcrPage(Number(ocrButton.dataset.pdfOcrPage)); return; }
     if (event.target.closest('[data-pdf-selection-dismiss]')) { hideSelectionToolbar(); return; }
@@ -2195,11 +2258,11 @@ function bindEvents() {
     const refreshSaved = event.target.closest('#pdfRefreshSaved');
     if (refreshSaved) { renderPanel('import'); return; }
     const saveCurrent = event.target.closest('#pdfSaveCurrent');
-    if (saveCurrent) { saveBookmark(); renderPanel('saved'); return; }
+    if (saveCurrent) { saveBookmark($('#readerFirstMarkerName')?.value); renderPanel('saved'); return; }
     const settingChoice = event.target.closest('[data-pdf-setting][data-value]');
     if (settingChoice) {
       const key = settingChoice.dataset.pdfSetting, val = settingChoice.dataset.value;
-      if (key === 'theme') { pdfSettings.theme = val; window.dispatchEvent(new CustomEvent('folio:pdf-theme-change', { detail: { theme: val } })); }
+      if (key === 'theme') { pdfSettings.theme = val === 'oled' ? 'moonlit' : val; pdfSettings.trueBlack = val === 'oled'; window.dispatchEvent(new CustomEvent('folio:pdf-theme-change', { detail: { theme: pdfSettings.theme, trueBlack: pdfSettings.trueBlack } })); }
       else if (key === 'font') pdfSettings.font = val;
       savePdfSettings();
       const sample = $('#pdfFontSample'); if (sample) sample.style.fontFamily = FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack;
