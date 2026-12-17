@@ -1196,3 +1196,7 @@ body.pdf-mode.reader-immersive .reader-first-toolbar,body.pdf-mode.reader-immers
 .reader-exit-immersive{position:fixed;top:max(5px,env(safe-area-inset-top));right:max(5px,env(safe-area-inset-right));z-index:65;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--ink);font:20px/1 system-ui,sans-serif;cursor:pointer;opacity:.65;}
 .reader-exit-immersive:hover,.reader-exit-immersive:focus-visible{opacity:1;}
 body.pdf-mode.reader-immersive .pdf-viewport{border:0;border-radius:0;}
+
+body.pdf-mode .pdf-book-active .pdf-reflow-content{position:relative;}
+body.pdf-mode .pdf-book-active .pdf-reflow-content::after{content:'';position:absolute;left:calc(var(--book-extent,100%) - 1px);top:0;width:1px;height:1px;pointer-events:none;}
+.pdf-book-active .pdf-reading-figure-canvas{width:100%;}
