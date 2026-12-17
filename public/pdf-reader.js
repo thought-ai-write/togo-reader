@@ -2961,6 +2961,7 @@ function createPdfMobileDock() {
 }
 
 window.FolioPDFLibrary={
+  savePosition(){persistPdfState();},
   async list(){return (await listPdfRecords()).map(({id,name,addedAt,lastOpenedAt})=>({id,name,addedAt,lastOpenedAt,page:readPdfState(id).page}));},
   async open(id){return Boolean(await loadCachedPdf(id));},
   async openFile(file){return Boolean(await handleSelectedFile(file));},

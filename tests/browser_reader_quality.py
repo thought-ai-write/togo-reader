@@ -49,6 +49,12 @@ def main():
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(url, wait_until="domcontentloaded")
                 page.wait_for_function("Boolean(window.FolioPDFLibrary && window.FolioImport)")
+                # Unconfigured cloud accounts never block local reading.
+                page.route("**/vendor/imports/sync-config.json", lambda route: route.fulfill(json={}))
+                page.locator('[data-sync-open]').first.evaluate("(el) => el.click()")
+                page.wait_for_selector("#syncDisabled", state="visible")
+                page.locator("[data-sync-close]").click()
+                page.wait_for_selector("#readerSyncDialog", state="hidden")
                 open_pdf(page, fixtures / "prose-0.pdf")
                 page.wait_for_function("document.querySelector('#pdfReflowContent').textContent.includes('important patterns.')")
                 assert page.locator("#pdfReaderShell .reader-first-toolbar").count() == 1

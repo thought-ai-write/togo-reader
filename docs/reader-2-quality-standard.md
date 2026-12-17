@@ -149,3 +149,7 @@ PR #10 was merged into main, but its final browser workflow (50084449516) timed 
 All 33 targeted book-pagination and navigation helper tests passed in the JavaScript harness (seven new tests). The actual desktop/mobile regression and full quality run are pending. No account service, cloud storage or external synchronization is introduced in this stabilization branch. Defer those until resume behavior is verified; representative published-document fidelity remains unvalidated.
 
 The first PR #11 browser run still failed at reload. Further inspection found an unconditional requestAnimationFrame navigation inside buildPageFrames, which could run before the reflow cache was prepared and clear pendingResume even though no book window existed. Startup frame navigation is now limited to original layout without a pending anchor, and unsuccessful restoration no longer clears the pending anchor. Original-page observation is restored on switching back to original mode. The same browser assertions remain, with generated-fixture-only diagnostics before/after reload. Latest CI pending.
+
+## Batch C — optional account checkpoints
+
+PR #11 passed both quality and browser workflows and merged. Account synchronization begins with explicit encrypted cloud checkpoints, not automatic multi-device merging. See [account setup and validation](account-sync.md). Six native encryption/model tests passed; hosted account service remains unconfigured and live isolation/restore tests are pending. Local reader remains available without an account.

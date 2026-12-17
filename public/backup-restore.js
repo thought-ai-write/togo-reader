@@ -225,6 +225,27 @@
     $('#progressBackupReplace')?.addEventListener('click', () => applyBackup('replace'));
     $('#progressBackupCancel')?.addEventListener('click', () => { pending = null; $('#progressBackupPreview').hidden = true; $('#progressBackupRestoreActions').hidden = true; setStatus('Backup import cancelled.'); });
   }
-  window.FolioBackupRestore = { buildBackup, validateBackup, preview, applyBackup, getAllowedKeys: () => [...KEYS], getPending: () => pending };
+  function applyCheckpoint(value, keys) {
+    const backup=validateBackup(value);
+    const scope=keys.filter(key=>KEYS.includes(key)&&!PLAIN_STRING_KEYS.has(key));
+    if(Object.keys(backup.storage).some(key=>!scope.includes(key)))throw new Error('Checkpoint contains unsupported state groups.');
+    const writes=Object.entries(backup.storage).map(([key,value])=>[key,serializeStorageValue(key,value)]);
+    const lastMode=localStorage.getItem('folio-last-reader-mode-v1');
+    window.FolioPDFLibrary?.leave();
+    window.dispatchEvent(new CustomEvent('folio:prepare-state-restore'));
+    const before=new Map(scope.map(key=>[key,localStorage.getItem(key)]));
+    try {
+      for(const key of scope)localStorage.removeItem(key);
+      for(const [key,value] of writes)localStorage.setItem(key,value);
+      if(lastMode===null)localStorage.removeItem('folio-last-reader-mode-v1');else localStorage.setItem('folio-last-reader-mode-v1',lastMode);
+    } catch(error) {
+      for(const [key,value] of before){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}
+      window.dispatchEvent(new CustomEvent('folio:state-restored'));
+      return false;
+    }
+    window.dispatchEvent(new CustomEvent('folio:state-restored'));
+    return true;
+  }
+  window.FolioBackupRestore = { buildBackup, validateBackup, preview, applyBackup, downloadBackup, applyCheckpoint, getAllowedKeys: () => [...KEYS], getPending: () => pending };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true }); else bind();
 })();

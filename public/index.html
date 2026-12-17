@@ -54,7 +54,7 @@
 
     <div class="layout" id="top">
       <aside id="unifiedLibrary" class="unified-library" hidden aria-label="Document library">
-        <div class="unified-library-heading"><h2>Library</h2><button type="button" id="unifiedClose" aria-label="Close library">×</button></div>
+        <div class="unified-library-heading"><h2>Library</h2><button type="button" data-sync-open>Account</button><button type="button" id="unifiedClose" aria-label="Close library">×</button></div>
         <div class="unified-import-actions"><button type="button" id="unifiedOpenFile">＋ Open file</button><button type="button" id="unifiedPasteButton">Paste text</button></div>
         <input type="file" id="unifiedFile" accept=".pdf,.txt,.md,.markdown,.docx,.html,.htm,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/html" hidden>
         <form id="unifiedUrlForm"><label class="sr-only" for="unifiedUrl">Public HTTPS webpage or PDF</label><div class="unified-input-row"><input id="unifiedUrl" type="url" placeholder="Public webpage or PDF URL" required><button type="submit">Open</button></div></form>
@@ -92,7 +92,7 @@
             <button type="button" id="unifiedHtmlSearch" title="Search" aria-label="Search document">⌕</button>
             <button type="button" id="unifiedHtmlSave" title="Save reading place" aria-label="Save reading place">♧</button>
             <button type="button" id="unifiedHtmlSettings" title="Reading appearance" aria-label="Reading appearance">Aa</button>
-            <details><summary title="More options" aria-label="More options">⋯</summary><div class="unified-html-menu"><button type="button" id="unifiedHtmlContents">Contents</button><button type="button" id="unifiedHtmlMarkers">Saved places</button><button type="button" id="unifiedHtmlTools">Reading activity and backup</button></div></details>
+            <details><summary title="More options" aria-label="More options">⋯</summary><div class="unified-html-menu"><button type="button" id="unifiedHtmlContents">Contents</button><button type="button" id="unifiedHtmlMarkers">Saved places</button><button type="button" id="unifiedHtmlTools">Reading activity and backup</button><button type="button" data-sync-open>Account &amp; cloud backup</button></div></details>
           </header>
           <div class="loading-state" id="loadingState">
             <div class="loading-bookmark"></div><div class="skeleton skeleton-eyebrow"></div><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-author"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div><div class="loading-copy">Open a saved book or import a document.</div>
@@ -138,7 +138,7 @@
                 <button type="button" id="pdfReturnText" hidden>Read as text</button>
                 <button type="button" data-pdf-panel="discover">Contents and discovery</button>
                 <button type="button" id="readerEnterImmersive">Immersive reading</button>
-                <button type="button" id="readerFirstHistory">Jump history</button><button type="button" id="readerFirstInfo">Document information</button>
+                <button type="button" id="readerFirstHistory">Jump history</button><button type="button" id="readerFirstInfo">Document information</button><button type="button" data-sync-open>Account &amp; cloud backup</button>
                 <div class="reader-first-menu-label">Optional tools</div>
                 <button type="button" data-pdf-panel="notes">Notes</button>
                 <button type="button" data-pdf-panel="study">Study desk</button>
@@ -369,6 +369,27 @@
   <script src="/technical-pdf.js" defer></script>
   <script src="/pwa.js" defer></script>
   <script type="module" src="/pdf-reader.js"></script>
+  <dialog id="readerSyncDialog" class="reader-sync-dialog" aria-labelledby="syncTitle">
+    <header><h2 id="syncTitle">Account &amp; cloud backup</h2><button type="button" data-sync-close aria-label="Close account">×</button></header>
+    <p>Reading is always available offline without an account. Cloud checkpoints are optional and encrypted before upload. They include reading history, annotations, names and preferences, but not document files. This browser's local library is shared with anyone using this browser profile.</p>
+    <p id="syncDisabled" hidden>Cloud backup is not configured on this deployment. Your local library and JSON backups still work.</p>
+    <div id="syncSignIn" hidden>
+      <form id="syncEmailForm"><label for="syncEmail">Email</label><input id="syncEmail" type="email" autocomplete="email" required maxlength="254"><button type="submit">Send sign-in code</button></form>
+      <form id="syncVerifyForm"><label for="syncCode">Email code</label><input id="syncCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required><button type="submit">Sign in</button></form>
+    </div>
+    <div id="syncAccount" hidden>
+      <p>Signed in as <strong id="syncAccountLabel"></strong></p>
+      <p id="syncCloudLabel"></p><button type="button" id="syncCheck">Check cloud status</button>
+      <label for="syncPassphrase">Separate backup passphrase (12+ characters)</label><input id="syncPassphrase" type="password" autocomplete="off" maxlength="1024">
+      <label for="syncPassphraseConfirm">Repeat passphrase to save</label><input id="syncPassphraseConfirm" type="password" autocomplete="off" maxlength="1024">
+      <p>Keep this passphrase safe. It is not your sign-in code and cannot be recovered by the service. Reopen the same source files on another device after restoring.</p>
+      <div class="sync-actions"><button type="button" id="syncSave">Save this device to cloud</button><button type="button" id="syncRead">Decrypt cloud copy</button><button type="button" id="syncApply" hidden>Apply restored state</button><button type="button" id="syncDelete">Delete cloud copy</button><button type="button" id="syncSignOut">Sign out</button></div>
+      <p id="syncPreview" hidden></p>
+      <p>Manual checkpoints only. Saving replaces the checked cloud version; it does not merge concurrent edits. Signing out does not remove local reading data.</p>
+    </div>
+    <p id="syncStatus" role="status" aria-live="polite"></p>
+  </dialog>
   <script type="module" src="/unified-library.mjs"></script>
+  <script type="module" src="/account-sync.mjs"></script>
 </body>
 </html>
