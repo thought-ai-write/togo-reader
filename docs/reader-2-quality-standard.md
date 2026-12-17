@@ -153,3 +153,7 @@ The first PR #11 browser run still failed at reload. Further inspection found an
 ## Batch C — optional account checkpoints
 
 PR #11 passed both quality and browser workflows and merged. Account synchronization begins with explicit encrypted cloud checkpoints, not automatic multi-device merging. See [account setup and validation](account-sync.md). Six native encryption/model tests passed; hosted account service remains unconfigured and live isolation/restore tests are pending. Local reader remains available without an account.
+
+## Batch D — structured advanced conversion
+
+PR #12 merged with both quality/browser workflows passing; Supabase provisioning and automatic sync explicitly deferred. Optional local Docling PDF conversion and structured JSON import now implemented, with SHA-256-linked original pages, escaped merged-cell tables, embedded artwork, explicit missing-content notices, footnote/formula text blocks and image-aware storage accounting. Ten adapter fixtures passed in the JavaScript harness. Actual converter-output and browser integration runs remain pending. See [advanced conversion](advanced-conversion.md). Native PDF fidelity and the independent published-document benchmark are not complete.
