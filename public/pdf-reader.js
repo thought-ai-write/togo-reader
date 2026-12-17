@@ -271,7 +271,7 @@ async function cachePdfText(id, blocks) {
     const db = await openPdfDb();
     await new Promise((resolve, reject) => {
       const transaction = db.transaction(PDF_TEXT_STORE, 'readwrite');
-      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 8, blocks, cachedAt: Date.now(), chars: serialized.length });
+      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 9, blocks, cachedAt: Date.now(), chars: serialized.length });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error || new Error('Could not cache extracted text.'));
       transaction.onabort = () => reject(transaction.error || new Error('Could not cache extracted text.'));
@@ -1327,11 +1327,28 @@ async function extractPageText(pageNumber) {
   const fontStyles=Object.create(null);
   // Font metadata may be unavailable for some PDFs. Access it only if resolved,
   // and keep plain text when neither the source name nor descriptor is informative.
-  if(structuredBlocks){for(const item of content.items){if(!item.fontName||Object.hasOwn(fontStyles,item.fontName))continue;let font;try{if(page.commonObjs?.has(item.fontName))font=page.commonObjs.get(item.fontName);}catch{}fontStyles[item.fontName]=inferFontStyle([item.fontName,content.styles?.[item.fontName]?.fontFamily,font?.name,font?.fontFamily]);}}
+  if(structuredBlocks){
+    const names=[...new Set(content.items.map(item=>item.fontName).filter(Boolean))].slice(0,128);
+    // Operator-list completion and font-object delivery are separate events.
+    // Wait concurrently with a bounded deadline; unresolved fonts remain plain.
+    let timeout;
+    const deadline=new Promise(resolve=>{timeout=setTimeout(()=>resolve(null),1200);});
+    try{
+      await Promise.all(names.map(async name=>{
+        let font=null;
+        try{
+          if(page.commonObjs?.has(name))font=page.commonObjs.get(name);
+          else if(page.commonObjs?.get)font=await Promise.race([new Promise(resolve=>page.commonObjs.get(name,resolve)),deadline]);
+        }catch{}
+        const inferred=inferFontStyle([name,content.styles?.[name]?.fontFamily,font?.name,font?.fontFamily,font?.systemFontInfo?.baseFontName,font?.systemFontInfo?.css,font?.fallbackName]);
+        fontStyles[name]={bold:inferred.bold||font?.bold===true||font?.black===true,italic:inferred.italic||font?.italic===true};
+      }));
+    }finally{clearTimeout(timeout);}
+  }
   const paragraphStyles=structuredBlocks?structuredBlocks.map(block=>collectStyleSpans(block,content.items,fontStyles)):[];
   if(!hasAnchors && (plan.sourceRequired || visualInfo.unsupportedArtwork)) sourceRequired=true;
   const vectorHeavy = visualInfo.vectorPaints >= 35 && !visuals.length && !hasAnchors;
-  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: plan.reason || structured?.reason || '', engineVersion: 8, paragraphStyles, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
+  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: plan.reason || structured?.reason || '', engineVersion: 9, paragraphStyles, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
   textByPage.set(pageNumber, value);
   // Keep the in-memory extraction cache bounded. Complete text may be stored separately in IndexedDB.
   if (textByPage.size > 120) {
@@ -1444,9 +1461,9 @@ async function buildReflowText() {
   try {
     const cached = await getPdfTextCache(currentRecord.id);
     if (generation !== extractionGeneration || !pdfDocument) return;
-    if ([3,4,5,6,7,8].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
+    if ([3,4,5,6,7,8,9].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
       const anchoredPages = new Set((currentPdfState().annotations || []).map(a=>a.page));
-      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 8 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
+      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 9 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
       textByPage = new Map(textBlocks.filter(block => !block.pending).map(block => [block.page, block]));
       renderReflowBlocks(); observeReflowPages(); goToPage(pendingResume?.page || currentPage, false); resumeAfterPreparation();
       setStatus(textBlocks.some(block => block.pending) ? 'Saved page text restored · new pages prepare as you read' : 'Reading text restored from local cache');
@@ -2053,7 +2070,7 @@ async function buildPdfSkimGuide() {
     const fallback = [];
     try {
       const cachedText = await getPdfTextCache(recordId).catch(() => null);
-      if ([3,4,5,6,7,8].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
+      if ([3,4,5,6,7,8,9].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
         cachedText.blocks.forEach((block, index) => { if (block && !block.pending && block.page) textByPage.set(block.page, block); else if (index < numPages) { /* this page will be extracted on demand */ } });
       }
       if (outlineEntries.filter(item => item.page > 0).length) {
@@ -2269,6 +2286,7 @@ async function openPdfBlob(blob, metadata = {}) {
       data: new Uint8Array(buffer),
       isEvalSupported: false,
       useSystemFonts: true,
+      fontExtraProperties: true,
       maxImageSize: 40_000_000,
       stopAtErrors: false,
       verbosity: 0
