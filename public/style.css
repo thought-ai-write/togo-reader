@@ -1205,3 +1205,8 @@ body.pdf-mode .pdf-book-active .pdf-reflow-content::after{content:'';position:ab
 
 /* Structured conversion provenance stays secondary to the reading surface. */
 .converted-source-link,.converted-source-label{display:block;margin:.5em 0;font:11px/1.4 system-ui,sans-serif;color:var(--muted);background:none;border:0;padding:0;text-indent:0}.converted-source-link{text-decoration:underline;cursor:pointer}.converted-conversion-note,.converted-source-note,.converted-footnote,.converted-formula{font-size:.85em;line-height:1.5;margin:.9em 0;padding:.5em .8em;border-inline-start:2px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.converted-conversion-note{font-family:system-ui,sans-serif;color:var(--muted)}.converted-formula{font-family:monospace;overflow:auto}.imported-table table{width:max-content;min-width:100%;max-width:none}.imported-table td,.imported-table th{white-space:normal;max-width:28em;vertical-align:top}.reading-column figure img{max-width:100%;height:auto;object-fit:contain}
+
+/* Larger touch targets without adding another reading toolbar. */
+.unified-library button:focus-visible,.unified-html-toolbar button:focus-visible,.unified-html-toolbar summary:focus-visible,.reader-first-toolbar button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(pointer:coarse){.unified-library button,.unified-library select,.unified-library input:not([type=checkbox]){min-height:44px}.unified-html-toolbar button,.unified-html-toolbar summary{min-height:44px;min-width:40px}.unified-document-row>button:last-child{min-width:44px}}
+@media(prefers-reduced-motion:reduce){.unified-library,.pdf-viewport,.unified-html-toolbar{scroll-behavior:auto!important}.pdf-placeholder-spinner{animation:none!important}}
