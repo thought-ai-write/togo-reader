@@ -208,6 +208,33 @@ def main():
                 page.locator("#unifiedFile").set_input_files({"name": "encrypted.epub", "mimeType": "application/epub+zip", "buffer": epub_fixture(True)})
                 page.wait_for_function("document.querySelector('#unifiedLibraryStatus').textContent.includes('Encrypted or font-obfuscated')")
                 assert page.locator("#unifiedHtmlTitle").inner_text() == "EPUB reader fixture"
+                # The same imported-content reader supports actual viewport columns.
+                long_text = "\\n\\n".join(f"Passage {i:03d}. " + "This sentence preserves the reading position across the page boundary. " * 7 for i in range(1, 55)).replace("\\n", "\n")
+                page.locator("#unifiedFile").set_input_files({"name": "long-reading.txt", "mimeType": "text/plain", "buffer": long_text.encode("utf-8")})
+                page.wait_for_function("document.querySelector('#unifiedHtmlTitle').textContent==='long-reading' && document.querySelector('#readingContent').getAttribute('aria-busy')==='false'")
+                page.locator(".unified-html-toolbar details summary").click()
+                page.locator("#htmlBookToggle").click()
+                page.wait_for_function("""() => {const v=document.querySelector('#htmlBookViewport');return document.body.classList.contains('html-book-mode')&&v.getAttribute('aria-busy')==='false'&&v.scrollWidth>v.clientWidth*2;}""")
+                page.locator("#htmlBookNext").click()
+                page.wait_for_function("document.querySelector('#htmlBookViewport').scrollLeft>100")
+                page.wait_for_function("""() => {const u=localStorage.getItem('folio-last-html-id-v1');const p=JSON.parse(localStorage.getItem('folio-positions-v1')||'{}')[u];return p?.readingLayout==='book'&&p.textAnchor?.blockId;}""")
+                saved_left = page.locator("#htmlBookViewport").evaluate("(v)=>v.scrollLeft")
+                saved_column = page.locator("#htmlBookViewport").evaluate("(v)=>Math.round(v.scrollLeft/v.clientWidth)")
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("""() => {const v=document.querySelector('#htmlBookViewport');return document.body.classList.contains('html-book-mode')&&v.getAttribute('aria-busy')==='false'&&v.scrollLeft>100;}""")
+                assert page.locator("#htmlBookViewport").evaluate("(v)=>Math.round(v.scrollLeft/v.clientWidth)") == saved_column
+                page.locator("#htmlBookPrev").click()
+                page.wait_for_function("document.querySelector('#htmlBookViewport').scrollLeft<2")
+                page.locator(".unified-html-toolbar details summary").click()
+                page.locator("#htmlEnterImmersive").click()
+                page.wait_for_function("document.body.classList.contains('html-reader-immersive')")
+                assert page.locator("#htmlExitImmersive").is_visible()
+                page.locator("#htmlExitImmersive").click()
+                page.wait_for_function("!document.body.classList.contains('html-reader-immersive') && document.querySelector('#htmlBookViewport').getAttribute('aria-busy')==='false'")
+                page.locator(".unified-html-toolbar details summary").click()
+                page.locator("#htmlBookToggle").click()
+                page.wait_for_function("!document.body.classList.contains('html-book-mode') && document.querySelector('#htmlBookViewport').getAttribute('aria-busy')==='false'")
+                assert page.locator("#readingContent p").count() == 54
                 assert not errors, errors
                 print(f"Browser smoke passed: {size['width']}x{size['height']}", flush=True)
                 context.close()
