@@ -2964,6 +2964,13 @@ window.FolioPDFLibrary={
   savePosition(){persistPdfState();},
   async list(){return (await listPdfRecords()).map(({id,name,addedAt,lastOpenedAt})=>({id,name,addedAt,lastOpenedAt,page:readPdfState(id).page}));},
   async open(id){return Boolean(await loadCachedPdf(id));},
+  async openSource(id,page){
+    if(!/^pdf-[a-f0-9]{64}$/.test(id)||!Number.isInteger(page)||page<1)return false;
+    const record=await getPdfRecord(id);if(!record?.blob)return false;
+    if(!await openPdfBlob(record.blob,{...record,cached:true}))return false;
+    pendingResume=null;restoringAnchor=false;navigationGeneration++;clearTimeout(layoutTimer);layoutAnchor=null;
+    updateViewMode('scroll');goToPage(page,false);queuePositionSave();return true;
+  },
   async openFile(file){return Boolean(await handleSelectedFile(file));},
   async openUrl(url){return Boolean(await handleRemoteUrl(url));},
   async remove(id){if(currentRecord?.id===id){if(positionSaveTimer)clearTimeout(positionSaveTimer);positionSaveTimer=0;currentRecord=null;currentBlob=null;clearPageObservers();$('#pdfViewport').hidden=true;$('#pdfEmptyState').hidden=false;}await removePdfRecord(id);window.dispatchEvent(new CustomEvent('folio:library-changed'));},
