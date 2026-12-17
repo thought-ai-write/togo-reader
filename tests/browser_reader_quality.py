@@ -3,6 +3,8 @@ Run npm run build:imports, npm run benchmark:pdf, then this file.
 Requires Python Playwright and Chromium. No remote PDF.js CDN is needed.
 """
 import sys
+import hashlib
+import json
 import threading
 from pathlib import Path
 from http.server import ThreadingHTTPServer
@@ -130,6 +132,30 @@ def main():
                 open_pdf(page, fixtures / "image-only-0.pdf")
                 page.wait_for_selector("#pdfReflowContent .pdf-reading-figure canvas", state="visible")
                 assert page.locator("#pdfReflowContent [data-pdf-ocr-page]").count() > 0
+                # Local structured conversion import, followed by a jump to the
+                # SHA-256-matched original PDF already in this profile's library.
+                source_hash = hashlib.sha256((fixtures / "image-only-0.pdf").read_bytes()).hexdigest()
+                package = {
+                    "format": "folio-docling-v1", "sourceSha256": source_hash,
+                    "document": {"schema_name": "DoclingDocument", "version": "1.7.0",
+                    "name": "Structured reader fixture", "body": {"children": [
+                        {"$ref": "#/texts/0"}, {"$ref": "#/tables/0"}, {"$ref": "#/pictures/0"}, {"$ref": "#/texts/1"}]},
+                    "texts": [{"label": "title", "text": "Structured heading", "prov": [{"page_no": 1}]},
+                              {"label": "footnote", "text": "Source note text.", "prov": [{"page_no": 1}]}],
+                    "tables": [{"prov": [{"page_no": 1}], "data": {"num_rows": 1, "num_cols": 2, "table_cells": [
+                        {"start_row_offset_idx": 0, "end_row_offset_idx": 1, "start_col_offset_idx": 0,
+                         "end_col_offset_idx": 2, "column_header": True, "text": "Merged table header"}]}}],
+                    "pictures": [{"prov": [{"page_no": 1}], "image": {"uri": "https://example.invalid/no-fetch.png"}}]}}
+                page.locator("#unifiedFile").set_input_files({
+                    "name": "structured-fixture.docling.json", "mimeType": "application/json",
+                    "buffer": json.dumps(package).encode("utf-8")})
+                page.wait_for_selector("#readingContent .imported-table th[colspan='2']", state="visible")
+                assert "Merged table header" in page.locator("#readingContent .imported-table").inner_text()
+                assert page.locator("#readingContent .converted-conversion-note").count() == 1
+                assert page.locator("#readingContent .converted-footnote").count() == 1
+                assert page.locator("#readingContent img[src*='example.invalid']").count() == 0
+                page.locator("#readingContent .converted-source-link").first.click()
+                page.wait_for_function("document.body.classList.contains('pdf-mode') && document.querySelector('#pdfViewMode').value==='scroll' && document.querySelector('#pdfDocumentTitle').textContent.includes('image-only-0')")
                 assert not errors, errors
                 print(f"Browser smoke passed: {size['width']}x{size['height']}", flush=True)
                 context.close()

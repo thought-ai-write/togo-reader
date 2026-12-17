@@ -5,6 +5,9 @@ on:
       - 'scripts/benchmark-docling.py'
       - 'scripts/compare-converters.py'
       - 'scripts/docling-trial.py'
+      - 'scripts/convert-local-pdf.py'
+      - 'scripts/check-docling-import.mjs'
+      - 'public/docling-import.mjs'
       - '.github/workflows/advanced-converter.yml'
   workflow_dispatch:
 permissions:
@@ -34,6 +37,11 @@ jobs:
           MKL_NUM_THREADS: '2'
         run: python scripts/docling-trial.py --ids prose-0 prose-1 columns-0 illustrated-0 chart-0
       - run: python scripts/compare-converters.py
+      - run: node scripts/check-docling-import.mjs
+      - name: Test local source-linked conversion package
+        run: |
+          python scripts/convert-local-pdf.py benchmarks/generated/illustrated-0.pdf --output benchmarks/generated/illustrated-0.docling.json
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import {convertDocling} from './public/docling-import.mjs'; const r=convertDocling(JSON.parse(readFileSync('benchmarks/generated/illustrated-0.docling.json','utf8'))); if(!r.sourceSha || !r.blocks.length) throw Error('Invalid conversion package'); console.log(r.blocks.map(b=>b.type));"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
