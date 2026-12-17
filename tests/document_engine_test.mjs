@@ -18,3 +18,5 @@ test('two columns are not silently read as one sentence',()=>assert.equal(page(.
 test('graphic boundaries are not joined',()=>assert.ok(!canJoinSourceBlocks({layout:'prose',paragraphs:['The development of modern'],visuals:[{}]},{layout:'prose',paragraphs:['civilizations was gradual.']})));
 test('source pages with empty headers still join correctly',()=>assert.ok(canJoinSourceBlocks({layout:'prose',paragraphs:['The development of modern','']},{layout:'prose',paragraphs:['','civilizations was gradual.']})));
 test('RTL pages defer to original layout rather than applying LTR rules',()=>assert.equal(page({...item('مرحبا',50,700),dir:'rtl'}).status,'legacy'));
+
+test('skipped PDF items do not renumber source anchors',()=>assert.deepEqual(page({type:'beginMarkedContent'},item('Hello ',50,700,30),{type:'endMarkedContent'},item('world',80,700,30)).blocks[0].source.itemIndices,[1,3]));
