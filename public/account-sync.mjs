@@ -9,6 +9,8 @@ function render(){
  $('syncSignIn').hidden=!config||signed;
  $('syncAccount').hidden=!signed;
  $('syncApply').hidden=!signed||!preview;
+ $('syncPreview').hidden=!signed||!preview;
+ $('syncPreview').textContent=preview?('Checkpoint exported '+preview.backup.exportedAt+' · '+Object.keys(preview.backup.storage['folio-pdf-states-v1']||{}).length+' PDF reading states · '+Object.keys(preview.backup.storage).length+' data groups. Applying it replaces the selected local state groups.') : '';
  $('syncAccountLabel').textContent=signed?session.email:'';
  $('syncCloudLabel').textContent=!checked?'Check cloud status first.':cloud?'Cloud copy revision checked · '+new Date(cloud.updated_at).toLocaleString():'No cloud copy yet.';
  for(const button of dialog.querySelectorAll('button'))button.disabled=busy;
@@ -91,7 +93,7 @@ async function save(){
   if(!confirm('Replace the checked cloud copy with this device’s current reading state? Changes on other devices will not be merged automatically.'))return;
  }else if(!confirm('Upload an encrypted reading-state checkpoint? Document names, reading positions, annotations, quotes and preferences are included; original files are not. Keep the backup passphrase safe.'))return;
  window.FolioPDFLibrary?.savePosition?.();window.FolioHtmlLibrary?.savePosition?.();
- const backup=makeCheckpoint(window.FolioBackupRestore.buildBackup());
+ const backup=window.FolioBackupRestore.validateBackup(makeCheckpoint(window.FolioBackupRestore.buildBackup()));
  const revision=crypto.randomUUID(),expected=cloud?.revision??null;
  const envelope=await encryptCheckpoint(backup,pass,session.user,revision);
  const body={revision,envelope,updated_at:new Date().toISOString()};
@@ -110,10 +112,10 @@ async function read(){
 async function apply(){
  if(!preview)throw Error('Decrypt a checkpoint first.');
  const current=await readCloud();if(current.revision!==preview.revision)throw Error('Cloud copy changed. Decrypt the new version first.');
- if(!confirm('Replace the supported reading state on this device with this cloud checkpoint? A local JSON backup will be downloaded first. Original cached files remain on this device.'))return;
+ if(!confirm('Replace the supported reading state on this device with this cloud checkpoint? A local JSON backup download will be attempted first. Make sure you have a separate backup. Original cached files remain on this device.'))return;
  window.FolioPDFLibrary?.savePosition?.();window.FolioHtmlLibrary?.savePosition?.();
  if(!window.FolioBackupRestore.downloadBackup())throw Error('Could not create a local backup; restore cancelled.');
- if(!window.FolioBackupRestore.applyCheckpoint(preview.backup,SYNC_KEYS))throw Error('Restore could not be completed. Your downloaded local backup is available.');
+ if(!window.FolioBackupRestore.applyCheckpoint(preview.backup,SYNC_KEYS))throw Error('Restore could not be completed. Check your local JSON backup before trying again.');
  preview=null;status('Restored. Reloading the reader.');location.reload();
 }
 async function remove(){
