@@ -711,13 +711,19 @@ async function buildPageFrames() {
   $('#pdfEmptyState').hidden = true;
   $('#pdfLoadingState').hidden = true;
   $('#pdfErrorState').hidden = true;
-  attachPageObserver();
+  // The frame builder must never initiate a second navigation while the saved
+  // reflow/book anchor is waiting for text extraction. The view initializer owns
+  // that navigation. Original-page restores likewise own their initial jump.
+  if(!readingReflow()&&viewMode!=='technical')attachPageObserver();
   setPageVisibilityForMode();
   updateCurrentPage(currentPage, false);
-  window.requestAnimationFrame(() => {
-    goToPage(currentPage, false);
-    refreshNearbyPages();
-  });
+  if(!readingReflow()&&viewMode!=='technical'&&!pendingResume){
+    window.requestAnimationFrame(() => {
+      if(generation!==openGeneration||documentForFrames!==pdfDocument||pendingResume||restoringAnchor||readingReflow()||viewMode==='technical')return;
+      goToPage(currentPage, false);
+      refreshNearbyPages();
+    });
+  }
 }
 function reflowPageAnchor(section) {
   if (!section) return null;
@@ -901,11 +907,11 @@ async function prepareBookWindow(page){
 }
 async function restoreBookAnchor(anchor,token=navigationGeneration){
   const doc=pdfDocument;
-  if(!await prepareBookWindow(anchor.page)||doc!==pdfDocument||token!==navigationGeneration||!wantsBook()||anchor.page<bookState.start||anchor.page>bookState.end)return;
+  if(!await prepareBookWindow(anchor.page)||doc!==pdfDocument||token!==navigationGeneration||!wantsBook()||anchor.page<bookState.start||anchor.page>bookState.end)return false;
   const v=$('#pdfViewport');
   alignBookExtent();
   const savedColumn=restoreBookColumn(anchor.bookPosition,currentBookPosition(),v.clientWidth,Math.max(0,v.scrollWidth-v.clientWidth));
-  if(savedColumn!==null){v.scrollTo({left:savedColumn,top:0,behavior:'instant'});updateCurrentPage(anchor.page,false);return;}
+  if(savedColumn!==null){v.scrollTo({left:savedColumn,top:0,behavior:'instant'});updateCurrentPage(anchor.page,false);return true;}
   const section=$('.pdf-reflow-page[data-page="'+anchor.page+'"]', $('#pdfReflowContent'));
   if(!section)return;
   let rect=null;
@@ -922,7 +928,7 @@ async function restoreBookAnchor(anchor,token=navigationGeneration){
     const target=element||reflowPageAnchor(section)||section;
     rect=target.getClientRects()[0]||target.getBoundingClientRect();
   }
-  bookScrollTo(rect);updateCurrentPage(anchor.page,false);
+  bookScrollTo(rect);updateCurrentPage(anchor.page,false);return true;
 }
 function scheduleLayoutRestore(anchor){
   if(!anchor||!pdfDocument)return;
@@ -990,8 +996,9 @@ async function restoreReadingAnchor(raw){
   if(!anchor||!pdfDocument)return;
   const doc=pdfDocument,token=++navigationGeneration;
   restoringAnchor=true;
+  let completed=false;
   try{
-    if(wantsBook()){await restoreBookAnchor(anchor,token);return;}
+    if(wantsBook()){completed=await restoreBookAnchor(anchor,token)===true;return;}
     if(readingReflow()){await ensureReflowPage(anchor.page);if(doc!==pdfDocument||token!==navigationGeneration)return;}
     goToPage(anchor.page,false);
     if(!readingReflow()&&viewMode!=='technical')await renderPage(anchor.page);
@@ -1014,11 +1021,12 @@ async function restoreReadingAnchor(raw){
     }else element=$('#pdfPages .pdf-page-frame[data-page="'+anchor.page+'"]');
     if(element&&element.getClientRects().length){const r=element.getBoundingClientRect();const top=rect?rect.top-anchor.inset:r.top+r.height*anchor.fraction-18;viewport.scrollTop+=top-v.top;}
     updateCurrentPage(anchor.page,false);
-  }finally{if(token===navigationGeneration){restoringAnchor=false;pendingResume=null;queuePositionSave();}}
+    completed=true;
+  }finally{if(token===navigationGeneration){restoringAnchor=false;if(completed){pendingResume=null;queuePositionSave();}}}
 }
 function resumeAfterPreparation(){
   const anchor=pendingResume;
-  if(anchor)void restoreReadingAnchor(anchor).catch(()=>{pendingResume=null;restoringAnchor=false;queuePositionSave();});
+  if(anchor&&!restoringAnchor)void restoreReadingAnchor(anchor).catch(error=>{restoringAnchor=false;console.warn('Saved reading position could not be restored:',error);notify('Could not restore saved reading position. Use a page jump to continue.');});
 }
 function jumpToPage(page){
   if(!pdfDocument||!Number.isFinite(page))return;
