@@ -20,15 +20,15 @@ function screenTurnTop(top,height,maxTop,direction,lineHeight=26){
 
 function recordJump(history,from,to,maxPage=10000){
   const source=normalizeAnchor(from,maxPage),target=normalizeAnchor(to,maxPage);
-  const back=(history?.back||[]).map(a=>normalizeAnchor(a,maxPage)).filter(Boolean).slice(-40);
-  const forward=(history?.forward||[]).map(a=>normalizeAnchor(a,maxPage)).filter(Boolean).slice(-40);
+  const back=(Array.isArray(history?.back)?history.back:[]).map(a=>normalizeAnchor(a,maxPage)).filter(Boolean).slice(-40);
+  const forward=(Array.isArray(history?.forward)?history.forward:[]).map(a=>normalizeAnchor(a,maxPage)).filter(Boolean).slice(-40);
   if(!source||!target||source.page===target.page)return {back,forward};
   return {back:[...back,source].slice(-40),forward:[]};
 }
 
 function traverseJump(history,current,direction,maxPage=10000){
-  const back=(history?.back||[]).map(a=>normalizeAnchor(a,maxPage)).filter(Boolean).slice(-40);
-  const forward=(history?.forward||[]).map(a=>normalizeAnchor(a,maxPage)).filter(Boolean).slice(-40);
+  const back=(Array.isArray(history?.back)?history.back:[]).map(a=>normalizeAnchor(a,maxPage)).filter(Boolean).slice(-40);
+  const forward=(Array.isArray(history?.forward)?history.forward:[]).map(a=>normalizeAnchor(a,maxPage)).filter(Boolean).slice(-40);
   const here=normalizeAnchor(current,maxPage);
   const source=direction<0?back:forward,dest=direction<0?forward:back;
   const target=source.pop()||null;
