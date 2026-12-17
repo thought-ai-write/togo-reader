@@ -1,3 +1,4 @@
+import { chooseRenderPage } from './reader-performance.mjs';
 import {bookWindow,bookColumn,columnForRect,restoreBookColumn} from './book-pagination.mjs';
 import { inferFontStyle, collectStyleSpans, styledSlice } from './document-formatting.mjs';
 import { assessOcrResult } from './document-quality.mjs';
@@ -106,6 +107,16 @@ let reflowLazyObserver = null;
 let reflowObservedTargets = new Map();
 let reflowLoadPromises = new Map();
 let pageRenderTasks = new Map();
+const renderQueue=new Map(), renderJobs=new Map();
+let activeRenderCount=0;
+function pumpRenderQueue(){
+  while(activeRenderCount<2&&renderQueue.size){
+    const page=chooseRenderPage(renderQueue.keys(),currentPage),job=renderQueue.get(page);renderQueue.delete(page);
+    if(job.generation!==openGeneration||!['scroll','single'].includes(viewMode)||Math.abs(page-currentPage)>4){job.resolve();continue;}
+    activeRenderCount++;void performPageRender(page).catch(error=>console.warn('PDF render queue:',error)).finally(()=>{activeRenderCount--;job.resolve();pumpRenderQueue();});
+  }
+}
+function cancelQueuedRenders(){for(const job of renderQueue.values())job.resolve();renderQueue.clear();}
 let observedFrames = new Map();
 let renderedPageKeys = new Map();
 let textByPage = new Map();
@@ -505,11 +516,21 @@ function clearPageObservers() {
   reflowObservedTargets = new Map();
   reflowLoadPromises.clear();
   observedFrames.clear();
+  cancelQueuedRenders();
+  for (const job of renderJobs.values())job.cancelled=true;
+  renderJobs.clear();
   for (const task of pageRenderTasks.values()) {
     try { task.cancel(); } catch (_) { /* already completed */ }
   }
   pageRenderTasks.clear();
   renderedPageKeys.clear();
+  for(const frame of $$('.pdf-page-frame', $('#pdfPages'))){if(frame.querySelector('canvas')||frame.dataset.rendering==='true')resetFrameCanvas(frame,Number(frame.dataset.page));}
+}
+function resetFrameCanvas(frame,pageNumber){
+  // Preserve the rendered CSS dimensions so recycling offscreen canvases does not
+  // move the reader's scroll anchor. A cancelled task may still own its canvas.
+  frame.classList.remove('is-rendered','is-rendering');frame.dataset.rendering='false';
+  frame.innerHTML=`<div class="pdf-page-placeholder"><span class="pdf-placeholder-spinner"></span><span>Page ${pageNumber}</span></div>`;
 }
 function placeholderFrame(frame, pageNumber) {
   const width = Number(frame.dataset.baseWidth || 0);
@@ -525,10 +546,12 @@ function placeholderFrame(frame, pageNumber) {
 function releasePage(pageNumber) {
   const frame = $(`.pdf-page-frame[data-page="${pageNumber}"]`);
   if (!frame) return;
+  const pending=renderQueue.get(pageNumber);if(pending){renderQueue.delete(pageNumber);pending.resolve();}
+  const job=renderJobs.get(pageNumber);if(job){job.cancelled=true;renderJobs.delete(pageNumber);}
   const task = pageRenderTasks.get(pageNumber);
   if (task) { try { task.cancel(); } catch (_) { /* ignore */ } pageRenderTasks.delete(pageNumber); }
   renderedPageKeys.delete(pageNumber);
-  if (frame.querySelector('canvas')) placeholderFrame(frame, pageNumber);
+  if (frame.querySelector('canvas')||frame.dataset.rendering==='true') resetFrameCanvas(frame,pageNumber);
 }
 function getScaleForPage(page) {
   const natural = page.getViewport({ scale: 1, rotation });
@@ -540,8 +563,14 @@ function getScaleForPage(page) {
   }
   return clamp(Number(zoomMode) || 1, 0.28, 3.0);
 }
-async function renderPage(pageNumber) {
-  if (!pdfDocument || ['reflow', 'smart'].includes(viewMode) || pageNumber < 1 || pageNumber > pdfDocument.numPages) return;
+function renderPage(pageNumber){
+  if(!pdfDocument||!['scroll','single'].includes(viewMode)||pageNumber<1||pageNumber>pdfDocument.numPages||Math.abs(pageNumber-currentPage)>4)return Promise.resolve();
+  if(renderJobs.has(pageNumber))return Promise.resolve();
+  if(renderQueue.has(pageNumber))return renderQueue.get(pageNumber).promise;
+  let resolve;const promise=new Promise(r=>{resolve=r;});renderQueue.set(pageNumber,{generation:openGeneration,promise,resolve});pumpRenderQueue();return promise;
+}
+async function performPageRender(pageNumber) {
+  if (!pdfDocument || !['scroll','single'].includes(viewMode) || pageNumber < 1 || pageNumber > pdfDocument.numPages) return;
   if (viewMode === 'single' && pageNumber !== currentPage) return;
   const frame = $(`.pdf-page-frame[data-page="${pageNumber}"]`);
   if (!frame || frame.hidden || frame.dataset.rendering === 'true') return;
@@ -551,10 +580,12 @@ async function renderPage(pageNumber) {
   if (oldTask) { try { oldTask.cancel(); } catch (_) { /* cancelled */ } pageRenderTasks.delete(pageNumber); }
   frame.dataset.rendering = 'true';
   frame.classList.add('is-rendering');
+  const generation=openGeneration,doc=pdfDocument,job={cancelled:false};renderJobs.set(pageNumber,job);
+  const valid=()=>!job.cancelled&&renderJobs.get(pageNumber)===job&&generation===openGeneration&&doc===pdfDocument&&frame.isConnected&&['scroll','single'].includes(viewMode);
+  let task=null;
   try {
-    const generation = openGeneration;
-    const page = await pdfDocument.getPage(pageNumber);
-    if (generation !== openGeneration || !pdfDocument) return;
+    const page = await doc.getPage(pageNumber);
+    if (!valid()) return;
     const scale = getScaleForPage(page);
     const viewport = page.getViewport({ scale, rotation });
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.7, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, viewport.width * viewport.height)));
@@ -578,26 +609,24 @@ async function renderPage(pageNumber) {
     frame.style.width = `${Math.floor(viewport.width)}px`;
     frame.style.height = `${Math.floor(viewport.height)}px`;
     frame.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
-    frame.dataset.rendering = 'false';
     const transform = pixelRatio !== 1 ? [pixelRatio, 0, 0, pixelRatio, 0, 0] : null;
-    const task = page.render({ canvas, canvasContext: ctx, viewport, transform, annotationMode: 0 });
+    task = page.render({ canvas, canvasContext: ctx, viewport, transform, annotationMode: 0 });
     pageRenderTasks.set(pageNumber, task);
     await task.promise;
-    if (generation !== openGeneration) return;
+    if (!valid()) return;
     frame.classList.remove('is-rendering');
     frame.classList.add('is-rendered');
     frame.dataset.rendering = 'false';
     renderedPageKeys.set(pageNumber, baseKey);
   } catch (error) {
-    if (error?.name !== 'RenderingCancelledException' && error?.name !== 'AbortException') {
+    if (valid()&&error?.name !== 'RenderingCancelledException' && error?.name !== 'AbortException') {
       const frameNow = $(`.pdf-page-frame[data-page="${pageNumber}"]`);
       if (frameNow) frameNow.innerHTML = `<div class="pdf-page-error">Page ${pageNumber} could not be rendered. <button type="button" data-pdf-retry-page="${pageNumber}">Retry</button></div>`;
       console.warn('PDF page render failed:', error?.message || error);
     }
   } finally {
-    const frameNow = $(`.pdf-page-frame[data-page="${pageNumber}"]`);
-    if (frameNow) frameNow.dataset.rendering = 'false';
-    pageRenderTasks.delete(pageNumber);
+    if(renderJobs.get(pageNumber)===job){renderJobs.delete(pageNumber);frame.dataset.rendering='false';frame.classList.remove('is-rendering');}
+    if(task&&pageRenderTasks.get(pageNumber)===task)pageRenderTasks.delete(pageNumber);
   }
 }
 function visiblePageCandidate() {
@@ -635,7 +664,7 @@ function refreshNearbyPages() {
   const start = viewMode === 'single' ? currentPage : Math.max(1, currentPage - 2);
   const end = viewMode === 'single' ? currentPage : Math.min(pdfDocument.numPages, currentPage + 3);
   for (let page = start; page <= end; page++) void renderPage(page);
-  for (const page of [...renderedPageKeys.keys()]) {
+  for (const page of new Set([...renderedPageKeys.keys(),...renderJobs.keys(),...renderQueue.keys()])) {
     if ((viewMode === 'single' && page !== currentPage) || Math.abs(page - currentPage) > 4) releasePage(page);
   }
 }
@@ -1185,12 +1214,14 @@ function updateViewMode(nextMode) {
   $('#pdfTechnicalLayout').hidden = !technical;
   $('#pdfViewport').classList.toggle('pdf-technical-active', technical);
   if (technical) {
+    clearPageObservers();
     extractionGeneration++;
     $('#pdfPages').hidden = true;
     $('#pdfReflowContent').hidden = true;
     $('#pdfTechnicalLayout').hidden = false;
     void renderTechnicalPage(currentPage);
   } else if (['reflow', 'smart'].includes(viewMode)) {
+    clearPageObservers();
     extractionGeneration++;
     $('#pdfPages').hidden = true;
     $('#pdfTechnicalLayout').hidden = true;
@@ -1623,7 +1654,7 @@ async function ensureReflowPage(pageNumber) {
         }
       }
       return null;
-    } finally { reflowLoadPromises.delete(page); }
+    } finally { if(reflowLoadPromises.get(page)===work)reflowLoadPromises.delete(page); }
   })();
   reflowLoadPromises.set(page, work);
   return work;
