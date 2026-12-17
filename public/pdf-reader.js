@@ -1,3 +1,4 @@
+import { inferFontStyle, collectStyleSpans, styledSlice } from './document-formatting.mjs';
 import { assessOcrResult } from './document-quality.mjs';
 import { normalizeAnchor, resolveTextOffset, lineAwareTurn, recordJump, traverseJump } from './reading-navigation.mjs';
 import { buildProsePage, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions } from './document-engine.mjs';
@@ -270,7 +271,7 @@ async function cachePdfText(id, blocks) {
     const db = await openPdfDb();
     await new Promise((resolve, reject) => {
       const transaction = db.transaction(PDF_TEXT_STORE, 'readwrite');
-      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 7, blocks, cachedAt: Date.now(), chars: serialized.length });
+      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 8, blocks, cachedAt: Date.now(), chars: serialized.length });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error || new Error('Could not cache extracted text.'));
       transaction.onabort = () => reject(transaction.error || new Error('Could not cache extracted text.'));
@@ -1306,8 +1307,10 @@ async function extractPageText(pageNumber) {
   let extracted = extractParagraphs(content, viewport.width, viewport.height, !hasAnchors);
   // Do not change paragraph indices or offsets for existing highlights.
   const structured = !hasAnchors ? buildProsePage(content, viewport.width, viewport.height) : null;
+  let structuredBlocks=null;
   if (structured?.status === 'prose' && extracted.layout === 'prose' && !extracted.complex) {
     const blocks = structured.blocks;
+    structuredBlocks=blocks;
     const first = blocks[0], last = blocks.at(-1);
     extracted = { ...extracted, paragraphs: blocks.map(b=>b.text), paragraphKinds: blocks.map(b=>b.kind), paragraphBounds: blocks.map(b=>({top:b.source.top,bottom:b.source.bottom,left:b.source.left,right:b.source.right,fontSize:b.source.fontSize})),
       headerCandidate: first && first.source.top >= viewport.height*.88 && first.text.length > 2 && first.text.length < 80 ? normalizeRunningCandidate(first.text) : '',
@@ -1321,9 +1324,14 @@ async function extractPageText(pageNumber) {
   const visualInfo = await findPageVisuals(page, viewport).catch(()=>({regions:[],vectorPaints:0,unsupportedArtwork:true}));
   const plan=planIllustratedPage(extracted.paragraphs,extracted.paragraphKinds,extracted.paragraphBounds,visualInfo.regions,viewport.height);
   const visuals = plan.figures;
+  const fontStyles=Object.create(null);
+  // Font metadata may be unavailable for some PDFs. Access it only if resolved,
+  // and keep plain text when neither the source name nor descriptor is informative.
+  if(structuredBlocks){for(const item of content.items){if(!item.fontName||Object.hasOwn(fontStyles,item.fontName))continue;let font;try{if(page.commonObjs?.has(item.fontName))font=page.commonObjs.get(item.fontName);}catch{}fontStyles[item.fontName]=inferFontStyle([item.fontName,content.styles?.[item.fontName]?.fontFamily,font?.name,font?.fontFamily]);}}
+  const paragraphStyles=structuredBlocks?structuredBlocks.map(block=>collectStyleSpans(block,content.items,fontStyles)):[];
   if(!hasAnchors && (plan.sourceRequired || visualInfo.unsupportedArtwork)) sourceRequired=true;
   const vectorHeavy = visualInfo.vectorPaints >= 35 && !visuals.length && !hasAnchors;
-  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: plan.reason || structured?.reason || '', engineVersion: 7, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
+  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: plan.reason || structured?.reason || '', engineVersion: 8, paragraphStyles, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
   textByPage.set(pageNumber, value);
   // Keep the in-memory extraction cache bounded. Complete text may be stored separately in IndexedDB.
   if (textByPage.size > 120) {
@@ -1436,9 +1444,9 @@ async function buildReflowText() {
   try {
     const cached = await getPdfTextCache(currentRecord.id);
     if (generation !== extractionGeneration || !pdfDocument) return;
-    if ([3,4,5,6,7].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
+    if ([3,4,5,6,7,8].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
       const anchoredPages = new Set((currentPdfState().annotations || []).map(a=>a.page));
-      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 7 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
+      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 8 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
       textByPage = new Map(textBlocks.filter(block => !block.pending).map(block => [block.page, block]));
       renderReflowBlocks(); observeReflowPages(); goToPage(pendingResume?.page || currentPage, false); resumeAfterPreparation();
       setStatus(textBlocks.some(block => block.pending) ? 'Saved page text restored · new pages prepare as you read' : 'Reading text restored from local cache');
@@ -1455,7 +1463,7 @@ async function buildReflowText() {
   resumeAfterPreparation();
   setStatus(`Smart Reading ready · preparing page ${currentPage} first`);
 }
-function renderAnnotatedText(text, page, paragraphIndex) {
+function renderAnnotatedText(text, page, paragraphIndex, styles = []) {
   const state = currentPdfState();
   const annotations = (state.annotations || []).filter(item => item.page === page && item.paragraphIndex === paragraphIndex && Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start);
   const ranges = annotations.map(item => ({ start: clamp(item.start, 0, text.length), end: clamp(item.end, 0, text.length), id: item.id, cls: `pdf-annotation-mark pdf-mark-${item.color || 'yellow'}` }));
@@ -1471,11 +1479,11 @@ function renderAnnotatedText(text, page, paragraphIndex) {
   let cursor = 0, html = '';
   for (const range of ranges) {
     if (range.start < cursor || range.end <= range.start || range.start > text.length) continue;
-    html += escapeHtml(text.slice(cursor, range.start));
-    html += `<mark class="${range.cls}"${range.id ? ` data-annotation-id="${escapeHtml(range.id)}"` : ''}>${escapeHtml(text.slice(range.start, range.end))}</mark>`;
+    html += styledSlice(text,cursor,range.start,styles,escapeHtml);
+    html += `<mark class="${range.cls}"${range.id ? ` data-annotation-id="${escapeHtml(range.id)}"` : ''}>${styledSlice(text,range.start,range.end,styles,escapeHtml)}</mark>`;
     cursor = range.end;
   }
-  return html + escapeHtml(text.slice(cursor));
+  return html + styledSlice(text,cursor,text.length,styles,escapeHtml);
 }
 function shouldJoinPageBoundary(previous, next) {
   if (previous?.sourceRequired || next?.sourceRequired) return false;
@@ -1630,7 +1638,7 @@ function renderReflowPageContent(section, block) {
       p.className = `pdf-reflow-paragraph${paragraphIndex === 0 ? ' first' : ''}${isHeading ? ' pdf-reflow-heading' : ''}${isList ? ' pdf-reflow-list-item' : ''}${isCaption ? ' pdf-figure-caption' : ''}`;
       p.dataset.paragraphIndex = String(paragraphIndex);
       p.dataset.page = String(block.page);
-      p.innerHTML = renderAnnotatedText(paragraph, block.page, paragraphIndex);
+      p.innerHTML = renderAnnotatedText(paragraph, block.page, paragraphIndex,block.paragraphStyles?.[paragraphIndex]);
       section.appendChild(p);
     });
     for (const region of visuals) renderFigure(region);
@@ -2045,7 +2053,7 @@ async function buildPdfSkimGuide() {
     const fallback = [];
     try {
       const cachedText = await getPdfTextCache(recordId).catch(() => null);
-      if ([3,4,5,6,7].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
+      if ([3,4,5,6,7,8].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
         cachedText.blocks.forEach((block, index) => { if (block && !block.pending && block.page) textByPage.set(block.page, block); else if (index < numPages) { /* this page will be extracted on demand */ } });
       }
       if (outlineEntries.filter(item => item.page > 0).length) {
