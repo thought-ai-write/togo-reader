@@ -1206,7 +1206,9 @@ function updateViewMode(nextMode) {
     $('#pdfReflowContent').hidden = true;
     $('#pdfPages').hidden = false;
     $('#pdfViewport').classList.remove('pdf-technical-active');
+    if(!pageObserver)attachPageObserver();
     setPageVisibilityForMode();
+    if(pendingResume)resumeAfterPreparation();
     refreshNearbyPages();
   }
   queuePositionSave();
