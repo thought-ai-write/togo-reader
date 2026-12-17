@@ -121,3 +121,13 @@ python scripts/compare-converters.py
 ```
 
 The comparison reports paired character and word accuracy and Docling conversion duration. It is intentionally restricted to reference-labelled ordinary prose; visual fidelity requires manual or independently labelled figure evaluation. Docling has not been installed or run in this environment, so no accuracy or speed comparison is claimed. The 30 independently published-document benchmark, fixed screen pagination, more rich-format roles and precise restoration tests remain to be completed. Accounts are deferred until these reading-quality gates are addressed.
+
+## Batch A — advanced conversion evaluation and figure fidelity
+
+PR #8 was merged, but its final Chromium run failed the real bold-font fixture (run 50078995463). The earlier passing browser run preceded that assertion. This branch retains the assertion and enables PDF.js font extra properties, waits concurrently for source font objects with a bounded 1.2-second deadline, and uses explicit bold/italic metadata when available. Unknown fonts remain plain. Schema 9 refreshes ordinary page caches while preserving old annotations and OCR. The actual browser fix is pending CI, not yet verified.
+
+Figure planning now uses overlap relative to the text as well as the artwork, so short chart/map labels contained inside large crops trigger source fallback rather than appearing twice. Competing nearby figures prevent automatic ambiguous caption assignment. All 27 extraction fixtures passed in the targeted JavaScript harness, including two new regressions.
+
+A separate Advanced converter trial workflow installs pinned Docling 2.60.1 and CPU PyTorch 2.8.0 / torchvision 0.23.0, generates the same PDF.js fixtures, runs the local converter on five representative digital PDFs with OCR disabled, and exports Markdown, structured JSON, timing, environment and paired prose accuracy reports. This is a controlled candidate evaluation, not a production dependency or a claim that Docling outperforms PDF.js. Actual install/model downloads/conversion are pending GitHub Actions. No user PDFs are sent to a remote converter. The comparison scores two labelled prose examples; visual output remains inspection-only.
+
+The published-document intake runner accepts licensed local PDFs and SHA-256-verified manifests with human-reviewed text references. Candidate public-domain historical-book catalogues and map/statistical sources are documented in benchmarks/published/README.md. No independently published PDFs have been assembled or scored yet. Visual fidelity and OCR benchmarking, footnotes, equations, true fixed pagination and accounts remain open.
