@@ -8,7 +8,7 @@ function xml(text){
  if(doc.getElementsByTagName('parsererror').length)throw Error('Invalid EPUB XML.');
  return doc;
 }
-const all=(doc,name)=>Array.from(doc.getElementsByTagNameNS('*',name));
+const all=(doc,name)=>Array.from(doc?.getElementsByTagNameNS('*',name)||[]);
 function asData(bytes,mime){
  let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));
  return 'data:'+mime+';base64,'+btoa(s);
