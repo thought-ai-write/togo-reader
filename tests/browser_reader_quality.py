@@ -56,6 +56,14 @@ def main():
                 # Verify the rendered page really contains extracted, selectable text.
                 text = page.locator("#pdfReflowContent .pdf-reflow-paragraph").all_text_contents()
                 assert any("The study of trade reveals important patterns." in p for p in text), text
+                open_pdf(page, fixtures / "navigation-long.pdf")
+                page.wait_for_function("document.querySelector('#pdfReflowContent').textContent.includes('Reading line 44')")
+                page.wait_for_function("document.querySelector('#pdfViewport').scrollHeight > document.querySelector('#pdfViewport').clientHeight + 100")
+                page.locator("#pdfViewport").evaluate("(el) => {el.scrollTop=0;}")
+                page.locator("#pdfNextPage").click()
+                page.wait_for_function("document.querySelector('#pdfViewport').scrollTop > 100")
+                page.locator("#pdfPreviousPage").click()
+                page.wait_for_function("document.querySelector('#pdfViewport').scrollTop < 100")
                 open_pdf(page, fixtures / "columns-0.pdf")
                 page.wait_for_selector("#pdfReflowContent .pdf-reading-figure canvas", state="visible")
                 assert page.locator("#pdfReflowContent .pdf-smart-fallback").count() > 0
