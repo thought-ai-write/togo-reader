@@ -348,7 +348,7 @@ function readPdfState(id) {
   return states && typeof states[id] === 'object' ? states[id] : {};
 }
 function persistPdfState() {
-  if (!currentRecord || !pdfDocument || pendingResume || restoringAnchor || bookState.promise || $('#pdfViewport').hidden || !document.body.classList.contains('pdf-mode')) return;
+  if (!currentRecord || !pdfDocument || pendingResume || restoringAnchor || layoutAnchor || bookState.promise || $('#pdfViewport').hidden || !document.body.classList.contains('pdf-mode')) return;
   const states = safeParse(PDF_STATES_KEY, {});
   const previous = states[currentRecord.id] && typeof states[currentRecord.id] === 'object' ? states[currentRecord.id] : {};
   const readingAnchor=captureReadingAnchor();
@@ -817,7 +817,18 @@ function measureBookLayout(){
   const viewport=$('#pdfViewport'),host=$('#pdfReflowContent');
   host.style.setProperty('--book-height',Math.max(100,viewport.clientHeight)+'px');
   host.style.setProperty('--book-width',Math.max(1,viewport.clientWidth)+'px');
-  host.style.setProperty('--book-side',Math.max(12,(viewport.clientWidth-Math.min(pdfSettings.textWidth,viewport.clientWidth-24))/2)+'px');
+  const minimum=({narrow:12,normal:20,wide:30})[pdfSettings.readingMargins]||20;
+  host.style.setProperty('--book-side',Math.max(minimum,(viewport.clientWidth-Math.min(pdfSettings.textWidth,viewport.clientWidth-2*minimum))/2)+'px');
+  alignBookExtent();
+}
+function alignBookExtent(){
+  if(!bookActive())return;
+  const v=$('#pdfViewport'),host=$('#pdfReflowContent'),width=v.clientWidth,left=v.scrollLeft;
+  if(!width)return;
+  host.style.removeProperty('--book-extent');
+  const extent=Math.ceil(v.scrollWidth/width)*width;
+  host.style.setProperty('--book-extent',extent+'px');
+  v.scrollLeft=bookColumn(left,width,v.scrollWidth-width);
 }
 function bookScrollTo(rect){
   const v=$('#pdfViewport');
@@ -881,7 +892,8 @@ async function prepareBookWindow(page){
   try{return await work;}finally{if(bookState.token===token){bookState.promise=null;v.removeAttribute('aria-busy');}}
 }
 async function restoreBookAnchor(anchor){
-  if(!await prepareBookWindow(anchor.page))return;
+  const doc=pdfDocument;
+  if(!await prepareBookWindow(anchor.page)||doc!==pdfDocument||!wantsBook()||anchor.page<bookState.start||anchor.page>bookState.end)return;
   const section=$('.pdf-reflow-page[data-page="'+anchor.page+'"]', $('#pdfReflowContent'));
   if(!section)return;
   let rect=null;
@@ -901,16 +913,16 @@ async function restoreBookAnchor(anchor){
   bookScrollTo(rect);updateCurrentPage(anchor.page,false);
 }
 function scheduleLayoutRestore(anchor){
-  if(!anchor||!pdfDocument||!readingReflow())return;
+  if(!anchor||!pdfDocument)return;
   layoutAnchor=anchor;
   clearTimeout(layoutTimer);
-  layoutTimer=setTimeout(()=>{const target=layoutAnchor;layoutAnchor=null;if(!pdfDocument||!readingReflow())return;
+  layoutTimer=setTimeout(()=>{const target=layoutAnchor;layoutAnchor=null;if(!pdfDocument)return;
     if(bookActive()&&!wantsBook()){clearBookLayout();observeReflowPages();}
     void restoreReadingAnchor(target).catch(()=>notify('Reading position could not be restored exactly.'));
   },120);
 }
 function setReaderImmersive(active){
-  const anchor=pdfDocument?captureReadingAnchor():null;
+  const anchor=pdfDocument&&!bookState.promise?captureReadingAnchor():null;
   document.body.classList.toggle('reader-immersive',Boolean(active));
   $('#readerExitImmersive').hidden=!active;
   $('#pdfViewport').focus({preventScroll:true});
@@ -998,6 +1010,7 @@ function resumeAfterPreparation(){
 }
 function jumpToPage(page){
   if(!pdfDocument||!Number.isFinite(page))return;
+  clearTimeout(layoutTimer);layoutAnchor=null;
   const from=captureReadingAnchor();
   const target={page:Math.round(clamp(page,1,pdfDocument.numPages)),kind:'source'};
   jumpHistory=recordJump(jumpHistory,from,target,pdfDocument.numPages);
@@ -1049,6 +1062,7 @@ function turnReadingScreen(direction){
 }
 async function turnBookPage(direction){
   if(bookState.promise||!await prepareBookWindow(currentPage))return;
+  alignBookExtent();
   const v=$('#pdfViewport'),width=v.clientWidth,max=Math.max(0,v.scrollWidth-width);
   const left=bookColumn(v.scrollLeft,width,max);
   if(direction>0&&left>=max-2){
@@ -1726,11 +1740,13 @@ function appendReadingFigure(section,pageNumber,region,captionText='',captionInd
       canvas.className='pdf-reading-figure-canvas'; canvas.setAttribute('aria-label',region?'Original illustration from page '+pageNumber:'Original PDF page '+pageNumber);
       await page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,transform:[1,0,0,1,-area.x*scale,-area.y*scale]}).promise;
       if(generation!==token||!figure.isConnected||doc!==pdfDocument)return;
+      placeholder.style.aspectRatio=String(canvas.width/canvas.height);
       placeholder.hidden=true; figure.insertBefore(canvas,caption||open);
+      if(bookActive()&&!bookState.promise)alignBookExtent();
     }catch(_){if(figure.isConnected)placeholder.textContent='Original image unavailable — use original page view.';}
     finally{if(generation===token)figure.dataset.loading='false';}
   };
-  const release=()=>{token++;figure.dataset.loading='false';const canvas=figure.querySelector('canvas');if(canvas){canvas.width=0;canvas.height=0;canvas.remove();}placeholder.hidden=false;};
+  const release=()=>{token++;figure.dataset.loading='false';const canvas=figure.querySelector('canvas');if(canvas){canvas.width=0;canvas.height=0;canvas.remove();}placeholder.hidden=false;if(bookActive()&&!bookState.promise)alignBookExtent();};
   figure._folioRender=render; figure._folioRelease=release;
   if('IntersectionObserver' in window){
     if(!figureObserver)figureObserver=new IntersectionObserver(entries=>{for(const entry of entries){const el=entry.target;if(!el.isConnected){figureObserver.unobserve(el);el._folioRelease();}else if(entry.isIntersecting)void el._folioRender();else el._folioRelease();}}, {root:$('#pdfViewport'),rootMargin:'450px 0px'});
