@@ -20,3 +20,12 @@ test('next turn keeps a normal illustration together',()=>assert.equal(lineAware
 test('oversized illustration permits progress without skipping content',()=>assert.equal(lineAwareTurn(0,600,3000,1,[{top:18,bottom:1000,kind:'figure'}]),574));
 test('previous turn chooses a line boundary within a screen',()=>assert.equal(lineAwareTurn(600,600,3000,-1,[{top:55,bottom:80,kind:'line'},{top:90,bottom:115,kind:'line'}]),39));
 test('line-aware turns stay within document limits',()=>assert.equal(lineAwareTurn(2900,600,3000,1,[]),3000));
+
+test('reading anchors preserve valid layout-scoped book metadata',()=>{
+  const position={start:1,end:6,column:2,layout:'wide'};
+  assert.deepEqual(normalizeAnchor({page:2,kind:'text',paragraph:0,offset:10,bookPosition:position},20).bookPosition,position);
+});
+test('malformed book metadata does not invalidate source anchor',()=>{
+  const anchor=normalizeAnchor({page:2,kind:'text',paragraph:0,offset:10,bookPosition:{start:-1,end:6,column:2,layout:'wide'}},20);
+  assert.equal(anchor.page,2);assert.equal(anchor.bookPosition,undefined);
+});

@@ -38,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v35/);
+  assert.match(serviceWorker, /folio-shell-v37/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -130,3 +130,10 @@ test('figure renderer uses a collection, not a single DOM node, to find the last
 test('screen navigation and persistent anchors share the existing toolbar',()=>{assert.match(reader,/function turnReadingScreen\(direction\)/);assert.match(reader,/readingAnchor: readingAnchor/);assert.match(reader,/function restoreReadingAnchor/);assert.match(html,/id="readerFirstHistory"/);assert.match(serviceWorker,/reading-navigation\.mjs/);});
 
 test('optional book mode uses bounded windows and a single existing reading surface',()=>{assert.match(reader,/function prepareBookWindow/);assert.match(reader,/function captureBookAnchor/);assert.match(html,/id="readerEnterImmersive"/);assert.match(html,/id="readerExitImmersive"/);assert.match(serviceWorker,/book-pagination\.mjs/);});
+
+test('initial frame building does not consume the pending reflow resume',()=>{
+  const frame=reader.slice(reader.indexOf('async function buildPageFrames()'),reader.indexOf('function reflowPageAnchor('));
+  assert.match(frame,/if\(!readingReflow\(\)&&viewMode!=='technical'&&!pendingResume\)/);
+  assert.match(frame,/pendingResume\|\|restoringAnchor\|\|readingReflow\(\)/);
+  assert.match(reader,/if\(completed\)\{pendingResume=null;queuePositionSave\(\);\}/);
+});
