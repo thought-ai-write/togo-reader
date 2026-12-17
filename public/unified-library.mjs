@@ -1,3 +1,4 @@
+import {convertDocling, MAX_CONVERTED_BYTES} from './docling-import.mjs';
 import {MAX_TEXT_BYTES,MAX_DOCX_BYTES,normalizeArticleUrl,plainTextBlocks,makeImportedBook,sortShelf,moveShelfItem,validateDocx} from './import-model.mjs';
 const $=id=>document.getElementById(id);
 const META_KEY='folio-unified-library-v1';
@@ -48,13 +49,15 @@ function convertWord(buffer){
 async function importFile(file){
   const ext=file.name.split('.').at(-1).toLowerCase();
   if(ext==='pdf'){if(!await window.FolioPDFLibrary.openFile(file))throw new Error('Could not open the PDF. Check the document and try again.');return;}
-  if(!['txt','md','markdown','docx','html','htm'].includes(ext))throw new Error('Choose a PDF, TXT, Markdown, DOCX or HTML file.');
-  if(file.size>(ext==='docx'?MAX_DOCX_BYTES:MAX_TEXT_BYTES))throw new Error('File exceeds the local import size limit.');
+  if(!['txt','md','markdown','docx','html','htm','json'].includes(ext))throw new Error('Choose a PDF, TXT, Markdown, DOCX, HTML or Docling JSON file.');
+  if(file.size>(ext==='json'?MAX_CONVERTED_BYTES:ext==='docx'?MAX_DOCX_BYTES:MAX_TEXT_BYTES))throw new Error('File exceeds the local import size limit.');
   const buffer=await file.arrayBuffer(),sourceUrl=await localId(buffer);
-  const title=file.name.replace(/\.[^.]+$/,'');let blocks,format=ext;
-  if(ext==='docx'){const result=await convertWord(buffer);blocks=(await libraries()).htmlBlocks(result.html);}
+  let title=file.name.replace(/\.[^.]+$/,'');let blocks,format=ext,conversion=null;
+  if(ext==='json'){conversion=convertDocling(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer)));blocks=conversion.blocks;title=conversion.title;format='docling';}
+  else if(ext==='docx'){const result=await convertWord(buffer);blocks=(await libraries()).htmlBlocks(result.html);}
   else{const text=new TextDecoder().decode(buffer);if(ext==='txt')blocks=plainTextBlocks(text);else if(ext==='md'||ext==='markdown'){blocks=(await libraries()).markdownBlocks(text);format='md';}else{blocks=(await libraries()).htmlBlocks(text);format='html';}}
   const prepared=makeImportedBook({title,sourceUrl,format,blocks});
+  if(conversion){prepared.sourcePdfSha=conversion.sourceSha;prepared.conversionWarnings=conversion.warnings.length;}
   const stored=await window.FolioHtmlLibrary.openPrepared(prepared);
   if(!stored)throw new Error('Opened for this session, but local storage could not save the extracted document. Keep the original file.');
 }
