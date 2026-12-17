@@ -779,6 +779,7 @@ function setPageVisibilityForMode() {
     });
   }
 }
+let reflowJumpToken = 0;
 function goToPage(pageNumber, smooth = true) {
   if (!pdfDocument) return;
   const page = Math.round(clamp(pageNumber, 1, pdfDocument.numPages));
@@ -791,8 +792,11 @@ function goToPage(pageNumber, smooth = true) {
     const target = section?.dataset.flow === 'prose' ? $('.pdf-reflow-paragraph', section) || section : section;
     if (target) {
       const viewport = $('#pdfViewport');
-      const offset = target.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-      viewport.scrollTo({ top: Math.max(0, viewport.scrollTop + offset - 12), behavior: smooth ? 'smooth' : 'auto' });
+      const token = ++reflowJumpToken;
+      const doc = pdfDocument;
+      const scrollToTarget = (node, behavior) => { const offset = node.getBoundingClientRect().top - viewport.getBoundingClientRect().top; viewport.scrollTo({top:Math.max(0,viewport.scrollTop+offset-12),behavior}); };
+      scrollToTarget(target, section?.dataset.rendered === 'true' && smooth ? 'smooth' : 'auto');
+      if (section?.dataset.rendered !== 'true') void ensureReflowPage(page).then(()=>{if(token!==reflowJumpToken || doc!==pdfDocument || !['smart','reflow'].includes(viewMode))return; const ready=reflowPageAnchor(section);if(ready?.isConnected && Math.abs(ready.getBoundingClientRect().top-viewport.getBoundingClientRect().top)<viewport.clientHeight*2) scrollToTarget(ready,'auto');});
     }
   } else {
     const frame = $(`.pdf-page-frame[data-page="${page}"]`);
@@ -876,7 +880,7 @@ function updateViewMode(nextMode) {
       reflowPromise = buildReflowText().catch(error => {
         $('#pdfReflowContent').innerHTML = `<div class="pdf-reflow-notice"><strong>Reading view could not be prepared.</strong><p>${escapeHtml(error?.message || 'The PDF text could not be extracted.')}</p><button type="button" class="pdf-primary-button" data-pdf-view="scroll">Return to original layout</button></div>`;
       });
-    } else { renderReflowBlocks(); observeReflowPages(); }
+    } else { const resumePage=currentPage; renderReflowBlocks(); observeReflowPages(); goToPage(resumePage,false); }
   } else {
     extractionGeneration++;
     $('#pdfTechnicalLayout').hidden = true;
@@ -1102,14 +1106,16 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792, impro
 async function findPageVisuals(page, viewport) {
   const pdfjs = await loadPdfJs();
   const ops = pdfjs.OPS;
-  if (!ops) return [];
+  if (!ops) return {regions:[],vectorPaints:0};
   const list = await page.getOperatorList();
   const stack = [];
   let matrix = [1,0,0,1,0,0];
   const multiply = (a,b) => [a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
   const found = [];
+  let vectorPaints = 0;
   for (let i=0;i<list.fnArray.length;i++) {
     const op=list.fnArray[i], args=list.argsArray[i] || [];
+    if ([ops.stroke,ops.fill,ops.eoFill,ops.fillStroke,ops.eoFillStroke,ops.closeStroke,ops.shadingFill,ops.constructPath].includes(op)) vectorPaints++;
     if (op === ops.save) stack.push(matrix.slice());
     else if (op === ops.restore) matrix=stack.pop() || [1,0,0,1,0,0];
     else if (op === ops.transform && args.length===6) matrix=multiply(matrix,args);
@@ -1125,7 +1131,7 @@ async function findPageVisuals(page, viewport) {
       if(found.length>=12) break;
     }
   }
-  return found.sort((a,b)=>a.y-b.y);
+  return { regions:found.sort((a,b)=>a.y-b.y), vectorPaints };
 }
 async function extractPageText(pageNumber) {
   const cached = textByPage.get(pageNumber);
@@ -1139,8 +1145,10 @@ async function extractPageText(pageNumber) {
   // text are not discarded by this upgrade.
   if (!hasAnchors && extracted.layout === 'prose') extracted.paragraphs = extracted.paragraphs.map(normalizeReflowProse);
   const corruptText = /[\uFFFD\uE000-\uF8FF]/u.test(extracted.paragraphs.join('')) && (extracted.paragraphs.join('').match(/[\uFFFD\uE000-\uF8FF]/gu) || []).length >= Math.max(5, extracted.paragraphs.join('').length * .08);
-  const visuals = await findPageVisuals(page, viewport).catch(()=>[]);
-  const value = { page: pageNumber, visuals, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
+  const visualInfo = await findPageVisuals(page, viewport).catch(()=>({regions:[],vectorPaints:0}));
+  const visuals = visualInfo.regions;
+  const vectorHeavy = visualInfo.vectorPaints >= 35 && extracted.paragraphs.join(' ').length < 1100 && !visuals.length;
+  const value = { page: pageNumber, visuals, vectorHeavy, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
   textByPage.set(pageNumber, value);
   // Keep the in-memory extraction cache bounded. Complete text may be stored separately in IndexedDB.
   if (textByPage.size > 120) {
@@ -1293,7 +1301,7 @@ function renderAnnotatedText(text, page, paragraphIndex) {
   return html + escapeHtml(text.slice(cursor));
 }
 function shouldJoinPageBoundary(previous, next) {
-  if (!previous || !next || previous.pending || next.pending || previous.complex || next.complex) return false;
+  if (!previous || !next || previous.pending || next.pending || previous.complex || next.complex || previous.corruptText || next.corruptText || previous.visuals?.length || next.visuals?.length) return false;
   if (previous.layout !== 'prose' || next.layout !== 'prose' || !previous.paragraphs?.length || !next.paragraphs?.length) return false;
   const lastIndex = previous.paragraphs.length - 1;
   const last = String(previous.paragraphs[lastIndex] || '').trim();
@@ -1408,7 +1416,7 @@ function renderReflowPageContent(section, block) {
     if (reflowObserver) observeReflowAnchor(section);
     return;
   }
-  const fallback = (viewMode === 'smart' && block.complex) || !block.text || block.corruptText;
+  const fallback = (viewMode === 'smart' && block.complex) || !block.text || block.corruptText || block.vectorHeavy || block.layout === 'table';
   const label = document.createElement('div');
   label.className = 'pdf-reflow-page-label';
   const title = document.createElement('span');
@@ -1423,14 +1431,14 @@ function renderReflowPageContent(section, block) {
   if (fallback) {
     const note = document.createElement('div');
     note.className = 'pdf-smart-fallback';
-    const titleText = block.corruptText ? 'Text encoding is unreliable' : !block.text ? 'This page has no selectable text' : (block.layout === 'columns' ? 'Multi-column layout detected' : 'Complex page layout detected');
-    const message = block.corruptText ? 'The original page is shown below. OCR can recover readable text where possible.' : !block.text ? 'It may be a scan or image. Run OCR to make this page searchable and readable as text.' : (block.reason || 'The original layout is safer to preserve for this page.');
+    const titleText = block.vectorHeavy ? 'Original graphic or diagram' : block.corruptText ? 'Text encoding is unreliable' : !block.text ? 'This page has no selectable text' : (block.layout === 'columns' ? 'Multi-column layout detected' : 'Complex page layout detected');
+    const message = block.vectorHeavy ? 'The source artwork is shown below to preserve labels and lines.' : block.corruptText ? 'The original page is shown below. OCR can recover readable text where possible.' : !block.text ? 'It may be a scan or image. Run OCR to make this page searchable and readable as text.' : (block.reason || 'The original layout is safer to preserve for this page.');
     const strong = document.createElement('strong'); strong.textContent = titleText;
     const paragraph = document.createElement('p'); paragraph.textContent = message;
     const actions = document.createElement('div'); actions.className = 'pdf-fallback-actions';
     const original = document.createElement('button'); original.type = 'button'; original.className = 'pdf-primary-button'; original.dataset.pdfShowOriginalPage = String(block.page); original.textContent = 'Show original inline';
     const ocr = document.createElement('button'); ocr.type = 'button'; ocr.className = 'pdf-secondary-button'; ocr.dataset.pdfOcrPage = String(block.page); ocr.textContent = block.text ? 'OCR this page' : 'Recognize text (OCR)';
-    actions.append(ocr); note.append(strong, paragraph, actions); section.appendChild(note);
+    if (!block.text || block.corruptText) actions.append(ocr); note.append(strong, paragraph, actions); section.appendChild(note);
     appendReadingFigure(section, block.page, null);
     section.dataset.flow = 'block';
   } else {
