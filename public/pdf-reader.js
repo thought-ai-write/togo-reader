@@ -113,7 +113,7 @@ function pumpRenderQueue(){
   while(activeRenderCount<2&&renderQueue.size){
     const page=chooseRenderPage(renderQueue.keys(),currentPage),job=renderQueue.get(page);renderQueue.delete(page);
     if(job.generation!==openGeneration||!['scroll','single'].includes(viewMode)||Math.abs(page-currentPage)>4){job.resolve();continue;}
-    activeRenderCount++;void performPageRender(page).catch(error=>console.warn('PDF render queue:',error)).finally(()=>{activeRenderCount--;job.resolve();pumpRenderQueue();});
+    activeRenderCount++;void performPageRender(page,job.promise).catch(error=>console.warn('PDF render queue:',error)).finally(()=>{activeRenderCount--;job.resolve();pumpRenderQueue();});
   }
 }
 function cancelQueuedRenders(){for(const job of renderQueue.values())job.resolve();renderQueue.clear();}
@@ -566,11 +566,11 @@ function getScaleForPage(page) {
 }
 function renderPage(pageNumber){
   if(!pdfDocument||!['scroll','single'].includes(viewMode)||pageNumber<1||pageNumber>pdfDocument.numPages||Math.abs(pageNumber-currentPage)>4)return Promise.resolve();
-  if(renderJobs.has(pageNumber))return Promise.resolve();
+  if(renderJobs.has(pageNumber))return renderJobs.get(pageNumber).promise;
   if(renderQueue.has(pageNumber))return renderQueue.get(pageNumber).promise;
   let resolve;const promise=new Promise(r=>{resolve=r;});renderQueue.set(pageNumber,{generation:openGeneration,promise,resolve});pumpRenderQueue();return promise;
 }
-async function performPageRender(pageNumber) {
+async function performPageRender(pageNumber,promise) {
   if (!pdfDocument || !['scroll','single'].includes(viewMode) || pageNumber < 1 || pageNumber > pdfDocument.numPages) return;
   if (viewMode === 'single' && pageNumber !== currentPage) return;
   const frame = $(`.pdf-page-frame[data-page="${pageNumber}"]`);
@@ -581,7 +581,7 @@ async function performPageRender(pageNumber) {
   if (oldTask) { try { oldTask.cancel(); } catch (_) { /* cancelled */ } pageRenderTasks.delete(pageNumber); }
   frame.dataset.rendering = 'true';
   frame.classList.add('is-rendering');
-  const generation=openGeneration,doc=pdfDocument,job={cancelled:false};renderJobs.set(pageNumber,job);
+  const generation=openGeneration,doc=pdfDocument,job={cancelled:false,promise};renderJobs.set(pageNumber,job);
   const valid=()=>!job.cancelled&&renderJobs.get(pageNumber)===job&&generation===openGeneration&&doc===pdfDocument&&frame.isConnected&&['scroll','single'].includes(viewMode);
   let task=null;
   try {
@@ -664,7 +664,8 @@ function refreshNearbyPages() {
   if (!pdfDocument || ['reflow', 'smart', 'technical'].includes(viewMode)) return;
   const start = viewMode === 'single' ? currentPage : Math.max(1, currentPage - 2);
   const end = viewMode === 'single' ? currentPage : Math.min(pdfDocument.numPages, currentPage + 3);
-  for (let page = start; page <= end; page++) void renderPage(page);
+  const nearby=Array.from({length:end-start+1},(_,i)=>start+i).sort((a,b)=>Math.abs(a-currentPage)-Math.abs(b-currentPage)||a-b);
+  for (const page of nearby) void renderPage(page);
   for (const page of new Set([...renderedPageKeys.keys(),...renderJobs.keys(),...renderQueue.keys()])) {
     if ((viewMode === 'single' && page !== currentPage) || Math.abs(page - currentPage) > 4) releasePage(page);
   }
