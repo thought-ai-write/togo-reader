@@ -38,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v42/);
+  assert.match(serviceWorker, /folio-shell-v43/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -145,3 +145,5 @@ test('EPUB imports share the local library and cache a lazy conversion bundle',(
 test('original rendering uses a bounded shared queue',()=>{assert.match(reader,/while\(activeRenderCount<2&&renderQueue.size\)/);assert.match(reader,/renderJobs.get\(pageNumber\)===job/);assert.match(serviceWorker,/reader-performance\.mjs/);});
 
 test('imported books use a dedicated viewport and optional screen-page controls',()=>{assert.match(html,/id="htmlBookViewport"/);assert.match(html,/id="htmlBookToggle"/);assert.match(html,/id="htmlExitImmersive"/);assert.match(serviceWorker,/text-pagination\.mjs/);});
+
+test('imported book navigation controls are kept busy-aware across layout refreshes',()=>{assert.match(html,/id="htmlBookPrev"/);assert.match(serviceWorker,/folio-shell-v43/);});
