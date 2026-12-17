@@ -11,7 +11,7 @@ function render(){
  $('syncApply').hidden=!signed||!preview;
  $('syncAccountLabel').textContent=signed?session.email:'';
  $('syncCloudLabel').textContent=!checked?'Check cloud status first.':cloud?'Cloud copy revision checked · '+new Date(cloud.updated_at).toLocaleString():'No cloud copy yet.';
- for(const button of dialog.querySelectorAll('button:not([data-sync-close])'))button.disabled=busy;
+ for(const button of dialog.querySelectorAll('button'))button.disabled=busy;
  $('syncSave').disabled=busy||!checked;
  $('syncRead').disabled=busy||!checked||!cloud;
  $('syncDelete').disabled=busy||!checked||!cloud;
@@ -39,7 +39,7 @@ async function request(path,{method='GET',body,auth=false,prefer}={}){
 }
 async function run(action){if(busy)return;busy=true;render();try{await action();}catch(e){status(e?.message||'Cloud operation failed. Local documents were not changed.');}finally{busy=false;render();}}
 async function loadConfig(){
- try{const r=await fetch('/vendor/imports/sync-config.json',{cache:'no-store',credentials:'same-origin',redirect:'error'});config=r.ok?validateConfig(await r.json()):null;}catch{config=null;}
+ try{const r=await fetch('/vendor/imports/sync-config.json',{cache:'no-store',credentials:'same-origin',redirect:'error'});const next=r.ok?validateConfig(await r.json()):null;if(session&&JSON.stringify(config)!==JSON.stringify(next))clearSession();config=next;}catch{config=null;clearSession();}
  render();
 }
 function open(){
@@ -125,10 +125,11 @@ async function remove(){
 }
 async function signOut(){
  try{if(session)await request('/auth/v1/logout?scope=local',{method:'POST',auth:true});}
- finally{clearSession();status('Signed out. Local library and reading history remain on this browser.');}
+ finally{clearSession();status('Signed out on this page. Local library and reading history remain on this browser.');}
 }
 document.querySelectorAll('[data-sync-open]').forEach(b=>b.addEventListener('click',open));
 dialog.querySelectorAll('[data-sync-close]').forEach(b=>b.addEventListener('click',()=>dialog.close()));
+dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
 dialog.addEventListener('close',()=>{preview=null;clearPassphrase();$('syncCode').value='';});
 $('syncEmailForm').addEventListener('submit',e=>{e.preventDefault();void run(sendCode);});
 $('syncVerifyForm').addEventListener('submit',e=>{e.preventDefault();void run(verifyCode);});
