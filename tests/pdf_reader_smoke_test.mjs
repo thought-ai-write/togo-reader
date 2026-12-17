@@ -139,3 +139,5 @@ test('initial frame building does not consume the pending reflow resume',()=>{
 });
 
 test('structured Docling imports remain a local module and source pages are linked by content hash',()=>{assert.match(html,/\.docx,\.html,\.htm,\.json/);assert.match(serviceWorker,/docling-import\.mjs/);assert.match(reader,/async openSource\(id,page\)/);});
+
+test('EPUB imports share the local library and cache a lazy conversion bundle',()=>{assert.match(html,/\.pdf,\.epub,\.txt/);assert.match(html,/id="unifiedArticleMode"/);assert.match(serviceWorker,/epub-archive\.mjs/);assert.match(serviceWorker,/epub-import\.mjs/);});
