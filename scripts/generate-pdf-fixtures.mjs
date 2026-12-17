@@ -37,6 +37,9 @@ export async function generateFixtures(directory){
     const broken=i<3?'T h i s i s a b r o k e n p a g e':'||||||||||||||||||||||||';
     await add('encoding-'+i,'corrupt-text-like',line(broken,60,720),{expected:'source-or-legacy'});
   }
+  // Extra navigation fixture is intentionally outside the 30-document scoring manifest.
+  const navigation=Array.from({length:44},(_,i)=>line('Reading line '+(i+1)+' contains a complete sentence for navigation.',48,742-i*15,12)).join('');
+  await writeFile(join(directory,'navigation-long.pdf'),pdf(navigation));
   await writeFile(join(directory,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');return manifest;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const manifest=await generateFixtures(process.argv[2]||'benchmarks/generated');console.log('Generated '+manifest.length+' PDF fixtures.');}
