@@ -29,7 +29,7 @@ test('PDF.js remains lazy-loaded and worker configuration follows the selected s
 });
 
 test('PDF local storage, reading state, and mobile controls are present', () => {
-  for (const feature of ['indexedDB.open(PDF_DB_NAME', 'cachePdfRecord(record)', 'persistPdfState()', 'saveBookmark()', 'searchPdf(query)', 'buildReflowText()', 'IntersectionObserver']) {
+  for (const feature of ['indexedDB.open(PDF_DB_NAME', 'cachePdfRecord(record)', 'persistPdfState()', 'function saveBookmark(', 'searchPdf(query)', 'buildReflowText()', 'IntersectionObserver']) {
     assert.ok(reader.includes(feature), `missing PDF feature: ${feature}`);
   }
   assert.match(css, /@media \(max-width: 520px\)/);
