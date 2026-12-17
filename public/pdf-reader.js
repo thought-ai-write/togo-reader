@@ -1222,7 +1222,7 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792, impro
 async function findPageVisuals(page, viewport) {
   const pdfjs = await loadPdfJs();
   const ops = pdfjs.OPS;
-  if (!ops) return {regions:[],vectorPaints:0};
+  if (!ops) return {regions:[],vectorPaints:0,unsupportedArtwork:true};
   const list = await page.getOperatorList();
   const stack = [];
   let matrix = [1,0,0,1,0,0];
@@ -1242,7 +1242,7 @@ async function findPageVisuals(page, viewport) {
     if (op===ops.constructPath && paintOps.includes(args[0]) && args[2]?.length===4 && Array.from(args[2]).every(Number.isFinite)) {
       if(vectorPaths.length<601) vectorPaths.push(boxFor(args[2],matrix)); else unsupportedArtwork=true;
     }
-    if ([ops.shadingFill,ops.paintImageXObjectRepeat,ops.paintInlineImageXObjectGroup,ops.paintImageMaskXObjectGroup,ops.paintImageMaskXObjectRepeat].filter(Number.isFinite).includes(op)) unsupportedArtwork=true;
+    if ([ops.shadingFill,ops.paintImageXObjectRepeat,ops.paintInlineImageXObjectGroup,ops.paintImageMaskXObject,ops.paintImageMaskXObjectGroup,ops.paintImageMaskXObjectRepeat].filter(Number.isFinite).includes(op)) unsupportedArtwork=true;
     if (op === ops.save) stack.push(matrix.slice());
     else if (op === ops.restore) matrix=stack.pop() || [1,0,0,1,0,0];
     else if (op === ops.transform && args.length===6) matrix=multiply(matrix,args);
@@ -1252,7 +1252,8 @@ async function findPageVisuals(page, viewport) {
       const corners=[[0,0],[1,0],[0,1],[1,1]].map(([x,y])=>viewport.convertToViewportPoint(matrix[0]*x+matrix[2]*y+matrix[4],matrix[1]*x+matrix[3]*y+matrix[5]));
       const x=Math.max(0,Math.min(...corners.map(c=>c[0]))), y=Math.max(0,Math.min(...corners.map(c=>c[1])));
       const w=Math.min(viewport.width,Math.max(...corners.map(c=>c[0])))-x, h=Math.min(viewport.height,Math.max(...corners.map(c=>c[1])))-y;
-      if(w < 22 || h < 18 || w*h < viewport.width*viewport.height*.003) continue;
+      if(w<=0||h<=0)continue;
+      if(w < 22 || h < 18 || w*h < viewport.width*viewport.height*.003){unsupportedArtwork=true;continue;}
       const region={x,y,w,h,sourceY:matrix[5]+Math.max(0,matrix[1],matrix[3],matrix[1]+matrix[3])};
       if(!found.some(r=>Math.abs(r.x-x)<3&&Math.abs(r.y-y)<3&&Math.abs(r.w-w)<3&&Math.abs(r.h-h)<3)) found.push(region);
       if(found.length>=30) {unsupportedArtwork=true;break;}
@@ -1263,7 +1264,9 @@ async function findPageVisuals(page, viewport) {
     if(!found.some(r=>r.x<region.x+region.w&&r.x+r.w>region.x&&r.y<region.y+region.h&&r.y+r.h>region.y)) found.push({...region,sourceY:viewport.height-region.y});
     else unsupportedArtwork=true;
   }
-  return {regions:found.sort((a,b)=>a.y-b.y),vectorPaints,unsupportedArtwork:unsupportedArtwork||clustered.uncertain};
+  // Do not silently discard meaningful unclassified drawings (including bar patterns).
+  const unexplainedVector=vectorPaths.some(r=>r.w*r.h>viewport.width*viewport.height*.003&&!found.some(a=>r.x>=a.x-4&&r.y>=a.y-4&&r.x+r.w<=a.x+a.w+4&&r.y+r.h<=a.y+a.h+4));
+  return {regions:found.sort((a,b)=>a.y-b.y),vectorPaints,unsupportedArtwork:unsupportedArtwork||clustered.uncertain||unexplainedVector||(vectorPaints>=5&&!clustered.regions.length)};
 }
 async function extractPageText(pageNumber) {
   const cached = textByPage.get(pageNumber);
