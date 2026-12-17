@@ -176,7 +176,7 @@ function updatePdfTheme() {
   shell.style.setProperty('--pdf-text-align', pdfSettings.textAlign);
   shell.dataset.pdfFont = pdfSettings.font;
   const themeFont = ({ washi: '"Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",Georgia,serif', xuan: '"Songti SC",STSong,SimSun,"Noto Serif CJK SC",Georgia,serif', library: '"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif', zen: 'Georgia,"Times New Roman",serif', moonlit: 'Georgia,"Times New Roman",serif' })[pdfSettings.theme];
-  shell.style.setProperty('--pdf-font-family', pdfSettings.font === 'literary' ? themeFont : (FONT_BY_VALUE[pdfSettings.font]?.stack || themeFont));
+  shell.style.setProperty('--pdf-font-family', pdfSettings.font === 'literary' ? 'Georgia, Cambria, serif' : (FONT_BY_VALUE[pdfSettings.font]?.stack || themeFont));
   shell.classList.toggle('pdf-font-accessible', pdfSettings.font === 'dyslexic');
 }
 function applyPdfSettings() {
@@ -1810,7 +1810,13 @@ async function buildPdfSkimGuide() {
 function renderPanel(name, preloadedRecords = null) {
   activePanel = name;
   const panel = $('#pdfPanelBody');
-  if (name === 'import') {
+  if (name === 'information') {
+    $('#pdfPanelTitle').textContent = 'Document information';
+    panel.replaceChildren();
+    const title = document.createElement('h3'); title.textContent = $('#pdfDocumentTitle').textContent;
+    const meta = document.createElement('p'); meta.textContent = $('#pdfDocumentMeta').textContent;
+    panel.append(title, meta);
+  } else if (name === 'import') {
     $('#pdfPanelTitle').textContent = 'Open a PDF';
     panel.innerHTML = `
       <button type="button" class="pdf-upload-card" id="pdfChooseFile"><span class="pdf-upload-icon">↑</span><span><strong>Choose a PDF from this device</strong><small>Stored locally when browser storage allows · max ${formatBytes(MAX_OPEN_BYTES)}</small></span><span class="pdf-upload-chevron">›</span></button>
@@ -1824,7 +1830,7 @@ function renderPanel(name, preloadedRecords = null) {
     $('#pdfPanelTitle').textContent = 'Display and formatting';
     panel.innerHTML = `
       <div class="pdf-settings-preview"><span>Aa</span><div><strong>Reading appearance</strong><small>Original pages retain their layout. Typography controls apply in Smart Reading and Reflow Text.</small></div></div>
-      <div class="pdf-setting-row"><label>Page surround</label><div class="pdf-theme-options">${[['washi','Japanese Washi'],['xuan','Chinese Xuan'],['library','Scholar’s Library'],['zen','Zen Minimal'],['moonlit','Moonlit Ink']].map(([value,label]) => `<button type="button" class="pdf-theme-choice ${pdfSettings.theme === value ? 'selected' : ''}" data-pdf-setting="theme" data-value="${value}">${label}</button>`).join('')}</div></div>
+      <div class="pdf-setting-row"><label>Page surround</label><div class="pdf-theme-options">${[['washi','Classic Paper'],['xuan','Warm Ivory'],['library','Soft Grey'],['zen','Clean White'],['moonlit','Night']].map(([value,label]) => `<button type="button" class="pdf-theme-choice ${pdfSettings.theme === value ? 'selected' : ''}" data-pdf-setting="theme" data-value="${value}">${label}</button>`).join('')}</div></div>
       <div class="pdf-setting-row"><label for="pdfFont">Reading font</label><select id="pdfFont" data-pdf-setting="font">${FONT_CHOICES.map(font => `<option value="${font.value}" ${pdfSettings.font===font.value?'selected':''}>${font.label}</option>`).join('')}</select><p class="pdf-font-sample" id="pdfFontSample" style="font-family:${escapeHtml(FONT_BY_VALUE[pdfSettings.font]?.stack || FONT_BY_VALUE.literary.stack)}">A careful reader makes room for every word.</p></div>
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfFontSize">Text size</label><output id="pdfFontSizeOut">${pdfSettings.fontSize}px</output></div><input id="pdfFontSize" type="range" min="14" max="34" step="1" value="${pdfSettings.fontSize}" data-pdf-setting="fontSize"></div>
       <div class="pdf-setting-row"><div class="pdf-range-heading"><label for="pdfLineHeight">Line spacing</label><output id="pdfLineHeightOut">${pdfSettings.lineHeight.toFixed(2)}×</output></div><input id="pdfLineHeight" type="range" min="1.25" max="2.3" step="0.05" value="${pdfSettings.lineHeight}" data-pdf-setting="lineHeight"></div>
@@ -1896,6 +1902,7 @@ async function resolveOutline(pdf) {
   } catch (_) { outlineEntries = []; }
 }
 async function openPdfBlob(blob, metadata = {}) {
+  if (pdfDocument && currentRecord) { if (positionSaveTimer) clearTimeout(positionSaveTimer); positionSaveTimer = 0; persistPdfState(); }
   const generation = ++openGeneration;
   extractionGeneration++;
   setPdfMode(true, false);
@@ -2039,8 +2046,8 @@ async function handleRemoteUrl(raw) {
   }
 }
 function restoreLastPdfIfNeeded() {
-  let mode = 'html', id = '';
-  try { mode = localStorage.getItem(LAST_MODE_KEY) || 'html'; id = localStorage.getItem(LAST_PDF_KEY) || ''; } catch (_) { /* storage may be disabled */ }
+  let mode = 'pdf', id = '';
+  try { mode = localStorage.getItem(LAST_MODE_KEY) || 'pdf'; id = localStorage.getItem(LAST_PDF_KEY) || ''; } catch (_) { /* storage may be disabled */ }
   if (mode !== 'pdf') return;
   setPdfMode(true, false);
   if (id) void loadCachedPdf(id);
@@ -2125,6 +2132,13 @@ window.addEventListener('folio:resume-reading', event => {
 });
 
 function bindEvents() {
+  const readerMenu = $('#readerFirstMenu');
+  readerMenu.addEventListener('click', event => { if (event.target.closest('button') && !event.target.closest('.reader-first-zoom')) readerMenu.open = false; });
+  document.addEventListener('click', event => { if (readerMenu.open && !readerMenu.contains(event.target)) readerMenu.open = false; });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') readerMenu.open = false; });
+  $('#readerFirstInfo').addEventListener('click', () => openPdfPanel('information'));
+  $('#readerFirstProgress').addEventListener('click', () => $('#progressOpen').click());
+  $('#readerFirstLegacy').addEventListener('click', () => { if (pdfDocument) persistPdfState(); setPdfMode(false); $('#libraryOpen').click(); });
   $('#pdfOpenButton').addEventListener('click', () => openPdfPanel('import'));
   $('#pdfPanelClose').addEventListener('click', closePdfPanel);
   $('#pdfPanelBackdrop').addEventListener('click', event => { if (event.target === $('#pdfPanelBackdrop')) closePdfPanel(); });
