@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildProsePage, joinWrappedLine, canJoinSourceBlocks} from '../public/document-engine.mjs';
+const item=(str,x,y,width=100,size=10)=>({str,width,transform:[size,0,0,size,x,y],dir:'ltr'});
+const page=(...items)=>buildProsePage({items});
+test('explicit whitespace is not lost at PDF text item boundaries',()=>assert.equal(page(item('The ',50,700,20),item('book',70,700,20)).blocks[0].text,'The book'));
+test('soft hyphens are removed only at wrapped boundaries',()=>assert.equal(joinWrappedLine('develop\u00ad','ment'),'development'));
+test('meaningful hyphens are not deleted',()=>assert.equal(joinWrappedLine('well-','known'),'well-known'));
+test('natural wrapping does not create a paragraph',()=>assert.equal(page(item('The history of trade',50,700,180),item('continues here.',50,687,150)).blocks[0].text,'The history of trade continues here.'));
+test('indented paragraph begins a new logical block',()=>assert.equal(page(item('A long first paragraph.',50,700,230),item('Its conclusion.',50,687,210),item('A new paragraph begins.',66,674,200),item('More text here.',50,661,190)).blocks.length,2));
+test('headings retain their role',()=>assert.equal(page(item('Chapter One',50,730,120,16),item('The first line.',50,700,100),item('The second line.',50,687,100)).blocks[0].kind,'heading'));
+test('invalid character encoding falls back to the original',()=>assert.equal(page(item('\ufffd\ufffd\ufffd\ufffd bad',50,700)).status,'source'));
+test('image-only pages fall back instead of appearing empty',()=>assert.equal(page().status,'source'));
+test('source-page boundaries inside sentences can join',()=>assert.ok(canJoinSourceBlocks({layout:'prose',paragraphs:['The development of modern']},{layout:'prose',paragraphs:['civilizations was gradual.']})));
+test('complete sentences are not stitched on weak evidence',()=>assert.ok(!canJoinSourceBlocks({layout:'prose',paragraphs:['The sentence is complete.']},{layout:'prose',paragraphs:['another line begins.']})));
+test('original item indices survive reconstruction',()=>assert.deepEqual(page(item('Hello ',50,700,30),item('world',80,700,30)).blocks[0].source.itemIndices,[0,1]));
+test('two columns are not silently read as one sentence',()=>assert.equal(page(...Array.from({length:5},(_,i)=>[item('Left column text.',45,700-i*15,180),item('Right column text.',340,700-i*15,180)]).flat()).status,'legacy'));
+test('graphic boundaries are not joined',()=>assert.ok(!canJoinSourceBlocks({layout:'prose',paragraphs:['The development of modern'],visuals:[{}]},{layout:'prose',paragraphs:['civilizations was gradual.']})));
+test('source pages with empty headers still join correctly',()=>assert.ok(canJoinSourceBlocks({layout:'prose',paragraphs:['The development of modern','']},{layout:'prose',paragraphs:['','civilizations was gradual.']})));
+test('RTL pages defer to original layout rather than applying LTR rules',()=>assert.equal(page({...item('مرحبا',50,700),dir:'rtl'}).status,'legacy'));
+
+test('skipped PDF items do not renumber source anchors',()=>assert.deepEqual(page({type:'beginMarkedContent'},item('Hello ',50,700,30),{type:'endMarkedContent'},item('world',80,700,30)).blocks[0].source.itemIndices,[1,3]));

@@ -1,3 +1,4 @@
+import { buildProsePage, canJoinSourceBlocks } from './document-engine.mjs';
 /* Folio PDF Reader — lazy PDF.js loading, page rendering, local cache and reflow mode. */
 const PDFJS_ASSET = '/vendor/pdfjs/';
 // The same-origin Netlify endpoint is preferred. If its buffered function response is
@@ -261,7 +262,7 @@ async function cachePdfText(id, blocks) {
     const db = await openPdfDb();
     await new Promise((resolve, reject) => {
       const transaction = db.transaction(PDF_TEXT_STORE, 'readwrite');
-      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 4, blocks, cachedAt: Date.now(), chars: serialized.length });
+      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 5, blocks, cachedAt: Date.now(), chars: serialized.length });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error || new Error('Could not cache extracted text.'));
       transaction.onabort = () => reject(transaction.error || new Error('Could not cache extracted text.'));
@@ -1140,15 +1141,25 @@ async function extractPageText(pageNumber) {
   const content = await page.getTextContent({ includeMarkedContent: false });
   const viewport = page.getViewport({ scale: 1 });
   const hasAnchors = (currentPdfState().annotations || []).some(item => item.page === pageNumber);
-  const extracted = extractParagraphs(content, viewport.width, viewport.height, !hasAnchors);
+  let extracted = extractParagraphs(content, viewport.width, viewport.height, !hasAnchors);
+  // Do not change paragraph indices or offsets for existing highlights.
+  const structured = !hasAnchors ? buildProsePage(content, viewport.width, viewport.height) : null;
+  if (structured?.status === 'prose' && extracted.layout === 'prose' && !extracted.complex) {
+    const blocks = structured.blocks;
+    const first = blocks[0], last = blocks.at(-1);
+    extracted = { ...extracted, paragraphs: blocks.map(b=>b.text), paragraphKinds: blocks.map(b=>b.kind), paragraphBounds: blocks.map(b=>({top:b.source.top,bottom:b.source.bottom})),
+      headerCandidate: first && first.source.top >= viewport.height*.88 && first.text.length > 2 && first.text.length < 80 ? normalizeRunningCandidate(first.text) : '',
+      footerCandidate: last && last.source.bottom <= viewport.height*.12 && last.text.length > 2 && last.text.length < 80 ? normalizeRunningCandidate(last.text) : '' };
+  }
+  const sourceRequired = !hasAnchors && (structured?.status === 'source' || structured?.status === 'legacy');
   // Keep the old character offsets for existing annotations. Existing OCR and cached
   // text are not discarded by this upgrade.
-  if (!hasAnchors && extracted.layout === 'prose') extracted.paragraphs = extracted.paragraphs.map(normalizeReflowProse);
+  if (!hasAnchors && !structured && extracted.layout === 'prose') extracted.paragraphs = extracted.paragraphs.map(normalizeReflowProse);
   const corruptText = /[\uFFFD\uE000-\uF8FF]/u.test(extracted.paragraphs.join('')) && (extracted.paragraphs.join('').match(/[\uFFFD\uE000-\uF8FF]/gu) || []).length >= Math.max(5, extracted.paragraphs.join('').length * .08);
   const visualInfo = await findPageVisuals(page, viewport).catch(()=>({regions:[],vectorPaints:0}));
   const visuals = visualInfo.regions;
   const vectorHeavy = visualInfo.vectorPaints >= 35 && extracted.paragraphs.join(' ').length < 1100 && !visuals.length;
-  const value = { page: pageNumber, visuals, vectorHeavy, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
+  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: structured?.reason || '', engineVersion: 5, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
   textByPage.set(pageNumber, value);
   // Keep the in-memory extraction cache bounded. Complete text may be stored separately in IndexedDB.
   if (textByPage.size > 120) {
@@ -1260,9 +1271,9 @@ async function buildReflowText() {
   try {
     const cached = await getPdfTextCache(currentRecord.id);
     if (generation !== extractionGeneration || !pdfDocument) return;
-    if ([3,4].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
+    if ([3,4,5].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
       const anchoredPages = new Set((currentPdfState().annotations || []).map(a=>a.page));
-      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 4 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
+      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 5 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
       textByPage = new Map(textBlocks.filter(block => !block.pending).map(block => [block.page, block]));
       renderReflowBlocks(); observeReflowPages(); goToPage(currentPage, false);
       setStatus(textBlocks.some(block => block.pending) ? 'Saved page text restored · new pages prepare as you read' : 'Reading text restored from local cache');
@@ -1301,18 +1312,8 @@ function renderAnnotatedText(text, page, paragraphIndex) {
   return html + escapeHtml(text.slice(cursor));
 }
 function shouldJoinPageBoundary(previous, next) {
-  if (!previous || !next || previous.pending || next.pending || previous.complex || next.complex || previous.corruptText || next.corruptText || previous.visuals?.length || next.visuals?.length) return false;
-  if (previous.layout !== 'prose' || next.layout !== 'prose' || !previous.paragraphs?.length || !next.paragraphs?.length) return false;
-  const lastIndex = previous.paragraphs.length - 1;
-  const last = String(previous.paragraphs[lastIndex] || '').trim();
-  const first = String(next.paragraphs[0] || '').trim();
-  if (!last || !first || last.length < 18 || first.length < 8) return false;
-  if (previous.paragraphKinds?.[lastIndex] === 'heading' || next.paragraphKinds?.[0] === 'heading') return false;
-  // Avoid stitching complete sentences together. Lowercase continuation after an
-  // unfinished thought is a strong signal of a PDF page break inside a paragraph.
-  if (/[.!?…][\"'”’)}\]]*$/.test(last)) return false;
-  if (/[-‐‑]$/.test(last)) return false; // Preserve explicit hyphenation rather than guessing.
-  return /^[a-zà-öø-ÿ(“‘\u201c]/u.test(first);
+  if (previous?.sourceRequired || next?.sourceRequired) return false;
+  return canJoinSourceBlocks(previous,next);
 }
 function updateReflowBoundaryFlow(pageNumber) {
   const pages = [Number(pageNumber) - 1, Number(pageNumber), Number(pageNumber) + 1];
@@ -1416,7 +1417,7 @@ function renderReflowPageContent(section, block) {
     if (reflowObserver) observeReflowAnchor(section);
     return;
   }
-  const fallback = (viewMode === 'smart' && block.complex) || !block.text || block.corruptText || block.vectorHeavy || block.layout === 'table';
+  const fallback = (viewMode === 'smart' && block.complex) || !block.text || block.corruptText || block.vectorHeavy || block.sourceRequired || block.layout === 'table';
   const label = document.createElement('div');
   label.className = 'pdf-reflow-page-label';
   const title = document.createElement('span');
@@ -1431,14 +1432,14 @@ function renderReflowPageContent(section, block) {
   if (fallback) {
     const note = document.createElement('div');
     note.className = 'pdf-smart-fallback';
-    const titleText = block.vectorHeavy ? 'Original graphic or diagram' : block.corruptText ? 'Text encoding is unreliable' : !block.text ? 'This page has no selectable text' : (block.layout === 'columns' ? 'Multi-column layout detected' : 'Complex page layout detected');
-    const message = block.vectorHeavy ? 'The source artwork is shown below to preserve labels and lines.' : block.corruptText ? 'The original page is shown below. OCR can recover readable text where possible.' : !block.text ? 'It may be a scan or image. Run OCR to make this page searchable and readable as text.' : (block.reason || 'The original layout is safer to preserve for this page.');
+    const titleText = block.sourceRequired ? 'Original source layout' : block.vectorHeavy ? 'Original graphic or diagram' : block.corruptText ? 'Text encoding is unreliable' : !block.text ? 'This page has no selectable text' : (block.layout === 'columns' ? 'Multi-column layout detected' : 'Complex page layout detected');
+    const message = block.sourceRequired ? 'The original is shown to avoid losing content or displaying incorrect reading order.' : block.vectorHeavy ? 'The source artwork is shown below to preserve labels and lines.' : block.corruptText ? 'The original page is shown below. OCR can recover readable text where possible.' : !block.text ? 'It may be a scan or image. Run OCR to make this page searchable and readable as text.' : (block.reason || 'The original layout is safer to preserve for this page.');
     const strong = document.createElement('strong'); strong.textContent = titleText;
     const paragraph = document.createElement('p'); paragraph.textContent = message;
     const actions = document.createElement('div'); actions.className = 'pdf-fallback-actions';
     const original = document.createElement('button'); original.type = 'button'; original.className = 'pdf-primary-button'; original.dataset.pdfShowOriginalPage = String(block.page); original.textContent = 'Show original inline';
     const ocr = document.createElement('button'); ocr.type = 'button'; ocr.className = 'pdf-secondary-button'; ocr.dataset.pdfOcrPage = String(block.page); ocr.textContent = block.text ? 'OCR this page' : 'Recognize text (OCR)';
-    if (!block.text || block.corruptText) actions.append(ocr); note.append(strong, paragraph, actions); section.appendChild(note);
+    if (!block.text || block.corruptText || block.sourceReason === 'unreliable character encoding') actions.append(ocr); note.append(strong, paragraph, actions); section.appendChild(note);
     appendReadingFigure(section, block.page, null);
     section.dataset.flow = 'block';
   } else {
@@ -1450,7 +1451,8 @@ function renderReflowPageContent(section, block) {
       if (!String(paragraph || '').trim()) return;
       const p = document.createElement('p');
       const isHeading = block.paragraphKinds?.[paragraphIndex] === 'heading';
-      p.className = `pdf-reflow-paragraph${paragraphIndex === 0 ? ' first' : ''}${isHeading ? ' pdf-reflow-heading' : ''}`;
+      const isList = block.paragraphKinds?.[paragraphIndex] === 'list';
+      p.className = `pdf-reflow-paragraph${paragraphIndex === 0 ? ' first' : ''}${isHeading ? ' pdf-reflow-heading' : ''}${isList ? ' pdf-reflow-list-item' : ''}`;
       p.dataset.paragraphIndex = String(paragraphIndex);
       p.dataset.page = String(block.page);
       p.innerHTML = renderAnnotatedText(paragraph, block.page, paragraphIndex);
@@ -1866,7 +1868,7 @@ async function buildPdfSkimGuide() {
     const fallback = [];
     try {
       const cachedText = await getPdfTextCache(recordId).catch(() => null);
-      if ([3,4].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
+      if ([3,4,5].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
         cachedText.blocks.forEach((block, index) => { if (block && !block.pending && block.page) textByPage.set(block.page, block); else if (index < numPages) { /* this page will be extracted on demand */ } });
       }
       if (outlineEntries.filter(item => item.page > 0).length) {

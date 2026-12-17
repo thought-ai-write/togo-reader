@@ -1119,3 +1119,11 @@ body.pdf-mode .reader-first-toolbar .pdf-page-total strong { color:inherit; }
 .pdf-reading-figure-canvas { display:block; margin:0 auto; width:auto; max-width:100%; height:auto; background:white; }
 .pdf-figure-placeholder { display:grid; place-items:center; max-height:80vh; margin:auto; width:100%; font:12px system-ui,sans-serif; color:var(--pdf-reflow-muted); }
 .pdf-figure-placeholder[hidden] { display:none!important; }
+
+/* Document engine v5: quiet source anchors, readable measure and list indentation. */
+.pdf-reflow-content { width:min(100%, calc(var(--pdf-reflow-width,720px) + 0px)); }
+.pdf-reflow-list-item { padding-inline-start:1.25em; text-indent:-1em; }
+.pdf-reflow-paragraph { font-variant-ligatures:common-ligatures; overflow-wrap:anywhere; }
+.pdf-inline-page-ref { opacity:0; }
+.pdf-reflow-paragraph:hover .pdf-inline-page-ref,.pdf-inline-page-ref:focus-visible { opacity:.75; }
+@media (hover:none) { .pdf-inline-page-ref { opacity:.28; } }

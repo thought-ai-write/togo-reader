@@ -29,7 +29,7 @@ test('PDF.js remains lazy-loaded and worker configuration follows the selected s
 });
 
 test('PDF local storage, reading state, and mobile controls are present', () => {
-  for (const feature of ['indexedDB.open(PDF_DB_NAME', 'cachePdfRecord(record)', 'persistPdfState()', 'saveBookmark()', 'searchPdf(query)', 'buildReflowText()', 'IntersectionObserver']) {
+  for (const feature of ['indexedDB.open(PDF_DB_NAME', 'cachePdfRecord(record)', 'persistPdfState()', 'function saveBookmark(', 'searchPdf(query)', 'buildReflowText()', 'IntersectionObserver']) {
     assert.ok(reader.includes(feature), `missing PDF feature: ${feature}`);
   }
   assert.match(css, /@media \(max-width: 520px\)/);
@@ -38,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v26/);
+  assert.match(serviceWorker, /folio-shell-v27/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -75,7 +75,7 @@ test('PDF reader includes layout fallback, source-page links, selectable highlig
   assert.match(reader, /rootMargin: '1000px 0px'/, 'nearby pages should be prepared lazily');
   assert.match(reader, /paragraphKinds/, 'extracted heading structure should be retained');
   assert.match(reader, /detectRepeatedRunningMatter/, 'repeated running headers/footers should be detected conservatively');
-  assert.match(reader, /schemaVersion: 4/, 'stale text caches should be rebuilt when extraction behavior changes');
+  assert.match(reader, /schemaVersion: 5/, 'stale text caches should be rebuilt when extraction behavior changes');
   assert.match(css, /pdf-reflow-page-pending/, 'pending pages need lightweight placeholders');
 });
 
