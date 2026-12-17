@@ -38,7 +38,7 @@ test('PDF local storage, reading state, and mobile controls are present', () => 
 });
 
 test('service worker caches the PDF engine after use rather than precaching it for every reader', () => {
-  assert.match(serviceWorker, /folio-shell-v38/);
+  assert.match(serviceWorker, /folio-shell-v39/);
   assert.match(serviceWorker, /\/pdf-reader\.js/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.mjs/);
   assert.match(serviceWorker, /\/vendor\/pdfjs\/pdf\.worker\.mjs/);
@@ -137,3 +137,5 @@ test('initial frame building does not consume the pending reflow resume',()=>{
   assert.match(frame,/pendingResume\|\|restoringAnchor\|\|readingReflow\(\)/);
   assert.match(reader,/if\(completed\)\{pendingResume=null;queuePositionSave\(\);\}/);
 });
+
+test('structured Docling imports remain a local module and source pages are linked by content hash',()=>{assert.match(html,/\.docx,\.html,\.htm,\.json/);assert.match(serviceWorker,/docling-import\.mjs/);assert.match(reader,/async openSource\(id,page\)/);});
