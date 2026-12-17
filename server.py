@@ -458,7 +458,7 @@ class ReaderHandler(BaseHTTPRequestHandler):
         if parsed.path in {"/", "/index.html"}:
             path = WEB_ROOT / "index.html"
             content_type = "text/html; charset=utf-8"
-        elif parsed.path in {"/style.css", "/app.js", "/progress.js", "/pdf-reader.js", "/document-engine.mjs", "/document-quality.mjs", "/vendor/imports/reading-fonts.css", "/reading-navigation.mjs", "/import-model.mjs", "/unified-library.mjs", "/vendor/imports/import-libraries.mjs", "/vendor/imports/docx-worker.mjs", "/study-desk.js", "/language-learning.js", "/pwa.js", "/reading-queue.js", "/backup-restore.js", "/listen-follow.js", "/technical-pdf.js", "/ambient-sound.js", "/sw.js", "/site.webmanifest"}:
+        elif parsed.path in {"/style.css", "/app.js", "/progress.js", "/pdf-reader.js", "/document-engine.mjs", "/document-quality.mjs", "/document-formatting.mjs", "/vendor/imports/reading-fonts.css", "/reading-navigation.mjs", "/import-model.mjs", "/unified-library.mjs", "/vendor/imports/import-libraries.mjs", "/vendor/imports/docx-worker.mjs", "/study-desk.js", "/language-learning.js", "/pwa.js", "/reading-queue.js", "/backup-restore.js", "/listen-follow.js", "/technical-pdf.js", "/ambient-sound.js", "/sw.js", "/site.webmanifest"}:
             path = WEB_ROOT / parsed.path.lstrip("/")
             if path.suffix == ".css":
                 content_type = "text/css; charset=utf-8"
