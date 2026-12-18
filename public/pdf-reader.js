@@ -3,7 +3,7 @@ import {bookWindow,bookColumn,columnForRect,restoreBookColumn} from './book-pagi
 import { inferFontStyle, collectStyleSpans, styledSlice } from './document-formatting.mjs';
 import { assessOcrResult } from './document-quality.mjs';
 import { normalizeAnchor, resolveTextOffset, lineAwareTurn, recordJump, traverseJump } from './reading-navigation.mjs';
-import { buildProsePage, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions } from './document-engine.mjs';
+import { buildProsePage, canJoinSourceBlocks, planIllustratedPage, inspectPageVisuals, usableCachedPdfPage } from './document-engine.mjs';
 /* Folio PDF Reader — lazy PDF.js loading, page rendering, local cache and reflow mode. */
 const PDFJS_ASSET = '/vendor/pdfjs/';
 // The same-origin Netlify endpoint is preferred. If its buffered function response is
@@ -289,7 +289,7 @@ async function cachePdfText(id, blocks) {
     const db = await openPdfDb();
     await new Promise((resolve, reject) => {
       const transaction = db.transaction(PDF_TEXT_STORE, 'readwrite');
-      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 9, blocks, cachedAt: Date.now(), chars: serialized.length });
+      transaction.objectStore(PDF_TEXT_STORE).put({ id, schemaVersion: 10, blocks, cachedAt: Date.now(), chars: serialized.length });
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error || new Error('Could not cache extracted text.'));
       transaction.onabort = () => reject(transaction.error || new Error('Could not cache extracted text.'));
@@ -1457,54 +1457,9 @@ function extractParagraphs(textContent, pageWidth = 612, pageHeight = 792, impro
 }
 // PDF.js image paint operators provide original image placement. Crop the rendered
 // source instead of reconstructing pixels or guessing chart labels.
-async function findPageVisuals(page, viewport) {
-  const pdfjs = await loadPdfJs();
-  const ops = pdfjs.OPS;
-  if (!ops) return {regions:[],vectorPaints:0,unsupportedArtwork:true};
-  const list = await page.getOperatorList();
-  const stack = [];
-  let matrix = [1,0,0,1,0,0];
-  const multiply = (a,b) => [a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
-  const found = [];
-  let vectorPaints = 0, unsupportedArtwork = false;
-  const vectorPaths = [];
-  const boxFor = (rect, transform) => {
-    const corners=[[rect[0],rect[1]],[rect[2],rect[1]],[rect[0],rect[3]],[rect[2],rect[3]]].map(([x,y])=>viewport.convertToViewportPoint(transform[0]*x+transform[2]*y+transform[4],transform[1]*x+transform[3]*y+transform[5]));
-    const x=Math.max(0,Math.min(...corners.map(p=>p[0]))),y=Math.max(0,Math.min(...corners.map(p=>p[1])));
-    return {x,y,w:Math.min(viewport.width,Math.max(...corners.map(p=>p[0])))-x,h:Math.min(viewport.height,Math.max(...corners.map(p=>p[1])))-y};
-  };
-  for (let i=0;i<list.fnArray.length;i++) {
-    const op=list.fnArray[i], args=list.argsArray[i] || [];
-    const paintOps=[ops.stroke,ops.fill,ops.eoFill,ops.fillStroke,ops.eoFillStroke,ops.closeStroke,ops.closeFillStroke,ops.closeEOFillStroke].filter(Number.isFinite);
-    if (paintOps.includes(op)||op===ops.shadingFill||op===ops.constructPath) vectorPaints++;
-    if (op===ops.constructPath && paintOps.includes(args[0]) && args[2]?.length===4 && Array.from(args[2]).every(Number.isFinite)) {
-      if(vectorPaths.length<601) vectorPaths.push(boxFor(args[2],matrix)); else unsupportedArtwork=true;
-    }
-    if ([ops.shadingFill,ops.paintImageXObjectRepeat,ops.paintInlineImageXObjectGroup,ops.paintImageMaskXObject,ops.paintImageMaskXObjectGroup,ops.paintImageMaskXObjectRepeat].filter(Number.isFinite).includes(op)) unsupportedArtwork=true;
-    if (op === ops.save) stack.push(matrix.slice());
-    else if (op === ops.restore) matrix=stack.pop() || [1,0,0,1,0,0];
-    else if (op === ops.transform && args.length===6) matrix=multiply(matrix,args);
-    else if (op === ops.paintFormXObjectBegin) { stack.push(matrix.slice()); if(args[0]?.length===6) matrix=multiply(matrix,args[0]); }
-    else if (op === ops.paintFormXObjectEnd) matrix=stack.pop() || [1,0,0,1,0,0];
-    else if (op === ops.paintImageXObject || op === ops.paintInlineImageXObject) {
-      const corners=[[0,0],[1,0],[0,1],[1,1]].map(([x,y])=>viewport.convertToViewportPoint(matrix[0]*x+matrix[2]*y+matrix[4],matrix[1]*x+matrix[3]*y+matrix[5]));
-      const x=Math.max(0,Math.min(...corners.map(c=>c[0]))), y=Math.max(0,Math.min(...corners.map(c=>c[1])));
-      const w=Math.min(viewport.width,Math.max(...corners.map(c=>c[0])))-x, h=Math.min(viewport.height,Math.max(...corners.map(c=>c[1])))-y;
-      if(w<=0||h<=0)continue;
-      if(w < 22 || h < 18 || w*h < viewport.width*viewport.height*.003){unsupportedArtwork=true;continue;}
-      const region={x,y,w,h,sourceY:matrix[5]+Math.max(0,matrix[1],matrix[3],matrix[1]+matrix[3])};
-      if(!found.some(r=>Math.abs(r.x-x)<3&&Math.abs(r.y-y)<3&&Math.abs(r.w-w)<3&&Math.abs(r.h-h)<3)) found.push(region);
-      if(found.length>=30) {unsupportedArtwork=true;break;}
-    }
-  }
-  const clustered=clusterVectorRegions(vectorPaths,viewport.width,viewport.height);
-  for(const region of clustered.regions){
-    if(!found.some(r=>r.x<region.x+region.w&&r.x+r.w>region.x&&r.y<region.y+region.h&&r.y+r.h>region.y)) found.push({...region,sourceY:viewport.height-region.y});
-    else unsupportedArtwork=true;
-  }
-  // Do not silently discard meaningful unclassified drawings (including bar patterns).
-  const unexplainedVector=vectorPaths.some(r=>r.w*r.h>viewport.width*viewport.height*.003&&!found.some(a=>r.x>=a.x-4&&r.y>=a.y-4&&r.x+r.w<=a.x+a.w+4&&r.y+r.h<=a.y+a.h+4));
-  return {regions:found.sort((a,b)=>a.y-b.y),vectorPaints,unsupportedArtwork:unsupportedArtwork||clustered.uncertain||unexplainedVector||(vectorPaints>=5&&!clustered.regions.length)};
+async function findPageVisuals(page, viewport, marginNote) {
+  const pdfjs=await loadPdfJs();
+  return inspectPageVisuals(await page.getOperatorList(),pdfjs.OPS,viewport,marginNote);
 }
 async function extractPageText(pageNumber) {
   const cached = textByPage.get(pageNumber);
@@ -1513,9 +1468,11 @@ async function extractPageText(pageNumber) {
   const content = await page.getTextContent({ includeMarkedContent: false });
   const viewport = page.getViewport({ scale: 1 });
   const hasAnchors = (currentPdfState().annotations || []).some(item => item.page === pageNumber);
-  let extracted = extractParagraphs(content, viewport.width, viewport.height, !hasAnchors);
   // Do not change paragraph indices or offsets for existing highlights.
   const structured = !hasAnchors ? buildProsePage(content, viewport.width, viewport.height) : null;
+  const noteIndices=structured?.marginNote?.source.itemIndices||[];
+  const layoutContent=noteIndices.length?{...content,items:content.items.filter((_,i)=>!noteIndices.includes(i))}:content;
+  let extracted = extractParagraphs(layoutContent, viewport.width, viewport.height, !hasAnchors);
   let structuredBlocks=null;
   if (structured?.status === 'prose' && extracted.layout === 'prose' && !extracted.complex) {
     const blocks = structured.blocks;
@@ -1523,14 +1480,17 @@ async function extractPageText(pageNumber) {
     const first = blocks[0], last = blocks.at(-1);
     extracted = { ...extracted, paragraphs: blocks.map(b=>b.text), paragraphKinds: blocks.map(b=>b.kind), paragraphBounds: blocks.map(b=>({top:b.source.top,bottom:b.source.bottom,left:b.source.left,right:b.source.right,fontSize:b.source.fontSize})),
       headerCandidate: first && first.source.top >= viewport.height*.88 && first.text.length > 2 && first.text.length < 80 ? normalizeRunningCandidate(first.text) : '',
-      footerCandidate: last && last.source.bottom <= viewport.height*.12 && last.text.length > 2 && last.text.length < 80 ? normalizeRunningCandidate(last.text) : '' };
+      footerCandidate: last && last.kind!=='margin-note' && last.source.bottom <= viewport.height*.12 && last.text.length > 2 && last.text.length < 80 ? normalizeRunningCandidate(last.text) : '' };
   }
-  let sourceRequired = !hasAnchors && (structured?.status === 'source' || structured?.status === 'legacy');
+  // If the independent layout guard rejects a detached-note reconstruction,
+  // retain the full original text for search and defer display to source.
+  if(noteIndices.length&&!structuredBlocks)extracted=extractParagraphs(content,viewport.width,viewport.height,!hasAnchors);
+  let sourceRequired = !hasAnchors && (structured?.status === 'source' || structured?.status === 'legacy' || (noteIndices.length>0&&!structuredBlocks));
   // Keep the old character offsets for existing annotations. Existing OCR and cached
   // text are not discarded by this upgrade.
   if (!hasAnchors && !structured && extracted.layout === 'prose') extracted.paragraphs = extracted.paragraphs.map(normalizeReflowProse);
   const corruptText = /[\uFFFD\uE000-\uF8FF]/u.test(extracted.paragraphs.join('')) && (extracted.paragraphs.join('').match(/[\uFFFD\uE000-\uF8FF]/gu) || []).length >= Math.max(5, extracted.paragraphs.join('').length * .08);
-  const visualInfo = await findPageVisuals(page, viewport).catch(()=>({regions:[],vectorPaints:0,unsupportedArtwork:true}));
+  const visualInfo = await findPageVisuals(page, viewport, structuredBlocks?structured.marginNote:null).catch(()=>({regions:[],vectorPaints:0,unsupportedArtwork:true}));
   const plan=planIllustratedPage(extracted.paragraphs,extracted.paragraphKinds,extracted.paragraphBounds,visualInfo.regions,viewport.height);
   const visuals = plan.figures;
   const fontStyles=Object.create(null);
@@ -1557,7 +1517,7 @@ async function extractPageText(pageNumber) {
   const paragraphStyles=structuredBlocks?structuredBlocks.map(block=>collectStyleSpans(block,content.items,fontStyles)):[];
   if(!hasAnchors && (plan.sourceRequired || visualInfo.unsupportedArtwork)) sourceRequired=true;
   const vectorHeavy = visualInfo.vectorPaints >= 35 && !visuals.length && !hasAnchors;
-  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: plan.reason || structured?.reason || '', engineVersion: 9, paragraphStyles, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
+  const value = { page: pageNumber, visuals, vectorHeavy, sourceRequired, sourceReason: plan.reason || structured?.reason || '', engineVersion: 10, paragraphStyles, paragraphBounds: extracted.paragraphBounds || [], corruptText, paragraphs: extracted.paragraphs, paragraphKinds: extracted.paragraphKinds || [], text: extracted.paragraphs.join('\n\n'), layout: extracted.layout, complex: extracted.complex, reason: extracted.reason || '', headerCandidate: extracted.headerCandidate || '', footerCandidate: extracted.footerCandidate || '', ocr: false, pending: false };
   textByPage.set(pageNumber, value);
   // Keep the in-memory extraction cache bounded. Complete text may be stored separately in IndexedDB.
   if (textByPage.size > 120) {
@@ -1670,9 +1630,9 @@ async function buildReflowText() {
   try {
     const cached = await getPdfTextCache(currentRecord.id);
     if (generation !== extractionGeneration || !pdfDocument) return;
-    if ([3,4,5,6,7,8,9].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
+    if ([3,4,5,6,7,8,9,10].includes(cached?.schemaVersion) && Array.isArray(cached?.blocks) && cached.blocks.length === pdfDocument.numPages) {
       const anchoredPages = new Set((currentPdfState().annotations || []).map(a=>a.page));
-      textBlocks = cached.blocks.map((block, index) => block && !block.pending && Array.isArray(block.paragraphs) && (cached.schemaVersion === 9 || block.ocr || anchoredPages.has(index+1)) ? block : pendingTextBlock(index + 1));
+      textBlocks = cached.blocks.map((block, index) => block?.page===index+1 && usableCachedPdfPage(block,cached.schemaVersion,anchoredPages) ? block : pendingTextBlock(index + 1));
       textByPage = new Map(textBlocks.filter(block => !block.pending).map(block => [block.page, block]));
       renderReflowBlocks(); observeReflowPages(); if(pendingResume)resumeAfterPreparation();else goToPage(currentPage,false);
       setStatus(textBlocks.some(block => block.pending) ? 'Saved page text restored · new pages prepare as you read' : 'Reading text restored from local cache');
@@ -1862,7 +1822,8 @@ function renderReflowPageContent(section, block) {
       const isHeading = block.paragraphKinds?.[paragraphIndex] === 'heading';
       const isList = block.paragraphKinds?.[paragraphIndex] === 'list';
       const isCaption = block.paragraphKinds?.[paragraphIndex] === 'caption';
-      p.className = `pdf-reflow-paragraph${paragraphIndex === 0 ? ' first' : ''}${isHeading ? ' pdf-reflow-heading' : ''}${isList ? ' pdf-reflow-list-item' : ''}${isCaption ? ' pdf-figure-caption' : ''}`;
+      const isMarginNote = block.paragraphKinds?.[paragraphIndex] === 'margin-note';
+      p.className = `pdf-reflow-paragraph${paragraphIndex === 0 ? ' first' : ''}${isHeading ? ' pdf-reflow-heading' : ''}${isList ? ' pdf-reflow-list-item' : ''}${isCaption ? ' pdf-figure-caption' : ''}${isMarginNote ? ' pdf-reflow-margin-note' : ''}`;
       p.dataset.paragraphIndex = String(paragraphIndex);
       p.dataset.page = String(block.page);
       p.innerHTML = renderAnnotatedText(paragraph, block.page, paragraphIndex,block.paragraphStyles?.[paragraphIndex]);
@@ -2281,8 +2242,9 @@ async function buildPdfSkimGuide() {
     const fallback = [];
     try {
       const cachedText = await getPdfTextCache(recordId).catch(() => null);
-      if ([3,4,5,6,7,8,9].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
-        cachedText.blocks.forEach((block, index) => { if (block && !block.pending && block.page) textByPage.set(block.page, block); else if (index < numPages) { /* this page will be extracted on demand */ } });
+      if ([3,4,5,6,7,8,9,10].includes(cachedText?.schemaVersion) && Array.isArray(cachedText.blocks)) {
+        const anchoredPages=new Set((currentPdfState().annotations||[]).map(a=>a.page));
+        cachedText.blocks.forEach((block, index) => { if (block?.page===index+1 && usableCachedPdfPage(block,cachedText.schemaVersion,anchoredPages)) textByPage.set(block.page, block); });
       }
       if (outlineEntries.filter(item => item.page > 0).length) {
         const entries = outlineEntries.filter(item => item.page > 0).slice(0, 180);
@@ -2648,7 +2610,7 @@ async function searchPdf(query) {
   activeSearchQuery = q;
   pdfSearchMatches = []; pdfSearchMatchIndex = -1;
   if ($('#searchMatchNavigator')) $('#searchMatchNavigator').hidden = true;
-  if (currentRecord && textByPage.size === 0) { try { const cache = await getPdfTextCache(currentRecord.id); if (Array.isArray(cache?.blocks)) textByPage = new Map(cache.blocks.map(block => [block.page, block])); } catch (_) { /* Search still works from the PDF itself. */ } }
+  if (currentRecord && textByPage.size === 0) { try { const cache = await getPdfTextCache(currentRecord.id); if (Array.isArray(cache?.blocks)) { const anchoredPages=new Set((currentPdfState().annotations||[]).map(a=>a.page)); textByPage = new Map(cache.blocks.filter((block,index)=>block?.page===index+1&&usableCachedPdfPage(block,cache.schemaVersion,anchoredPages)).map(block => [block.page, block])); } } catch (_) { /* Search still works from the PDF itself. */ } }
   status.textContent = 'Searching selectable text…';
   resultsHost.innerHTML = '';
   const matches = [];

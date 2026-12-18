@@ -3,12 +3,36 @@ function median(values){const a=values.filter(Number.isFinite).sort((a,b)=>a-b);
 
 function joinWrappedLine(a,b){if(!a)return b;if(!b)return a;return a.endsWith('\u00ad')?a.slice(0,-1)+b:/[-\u2010\u2011]$/u.test(a)?a+b:a+' '+b}
 
+// A detached, vertical side note can be retained as text instead of forcing
+// otherwise horizontal prose to the source layout. All ambiguous rotations,
+// RTL/vertical scripts and notes intersecting body text still defer.
+function isolateMarginNote(items,width,height){
+  const isRotated=i=>Math.abs(i.transform[1])>Math.abs(i.transform[0])*.25||Math.abs(i.transform[2])>Math.abs(i.transform[3])*.25;
+  const visible=items.filter(i=>i.str.trim());
+  if(visible.some(i=>i.dir==='rtl'||i.dir==='ttb'))return null;
+  const rotated=visible.filter(isRotated),body=visible.filter(i=>!isRotated(i));
+  if(!rotated.length)return {body:items,note:null};
+  if(rotated.length!==1||body.length<8)return null;
+  const n=rotated[0],t=n.transform,advance=Math.hypot(t[0],t[1]),size=Math.hypot(t[2],t[3]);
+  const length=Number(n.width),bodySize=median(body.map(i=>Math.abs(i.transform[3])));
+  if(![...t,length,advance,size].every(Number.isFinite)||advance<=0||size<=0||Math.abs(t[0])>advance*.05||Math.abs(t[3])>size*.05||size>bodySize*1.05||length<35||length>height*.85||n.str.trim().length<40||n.str.trim().length>300)return null;
+  const dx=t[0]/advance*length,dy=t[1]/advance*length;
+  const x=[t[4],t[4]+dx,t[4]+t[2],t[4]+dx+t[2]],y=[t[5],t[5]+dy,t[5]+t[3],t[5]+dy+t[3]];
+  const left=Math.min(...x),right=Math.max(...x),bottom=Math.min(...y),top=Math.max(...y);
+  if(left<0||right>width||bottom<0||top>height)return null;
+  const side=right<=width*.07?'left':left>=width*.93?'right':null;
+  if(!side||body.some(i=>!Number.isFinite(i.transform[4])||!Number.isFinite(i.width)||(side==='left'?i.transform[4]<right+12:i.transform[4]+i.width>left-12)))return null;
+  const note={kind:'margin-note',text:n.str.replace(/[ \t\u00a0]+/gu,' ').trim(),source:{top,bottom,left,right,fontSize:size,itemIndices:[n.sourceIndex]},side};
+  return {body:items.filter(i=>i.sourceIndex!==n.sourceIndex&&!isRotated(i)),note};
+}
+
 function buildProsePage(content,width=612,height=792){
   const items=(content?.items||[]).map((item,index)=>({...item,sourceIndex:index})).filter(i=>typeof i.str==='string'&&i.str.length&&(Array.isArray(i.transform)||ArrayBuffer.isView(i.transform)));
   const quality=assessTextQuality(items);
   if(!quality.ok)return {status:'source',reason:quality.reason};
-  if(items.some(i=>i.dir==='rtl'||i.dir==='ttb'||Math.abs(i.transform[1])>Math.abs(i.transform[0])*.25||Math.abs(i.transform[2])>Math.abs(i.transform[3])*.25))return {status:'legacy',reason:'non-horizontal or RTL text'};
-  const fragments=items.map(i=>({index:i.sourceIndex,text:i.str,x:i.transform[4],y:i.transform[5],w:Number(i.width)||0,size:Math.max(1,Math.abs(i.transform[3])||Number(i.height)||10)})).filter(i=>Number.isFinite(i.x)&&Number.isFinite(i.y));
+  const isolated=isolateMarginNote(items,width,height);
+  if(!isolated)return {status:'legacy',reason:'non-horizontal or RTL text'};
+  const fragments=isolated.body.map(i=>({index:i.sourceIndex,text:i.str,x:i.transform[4],y:i.transform[5],w:Number(i.width)||0,size:Math.max(1,Math.abs(i.transform[3])||Number(i.height)||10)})).filter(i=>Number.isFinite(i.x)&&Number.isFinite(i.y));
   const bodySize=median(fragments.filter(i=>i.text.trim()).map(i=>i.size))||10;
   const bad=fragments.map(i=>i.text).join('').match(/[\uFFFD\uE000-\uF8FF]/gu)||[];
   if(bad.length>=3 && bad.length/fragments.map(i=>i.text).join('').length>.025)return {status:'source',reason:'unreliable character encoding'};
@@ -69,7 +93,8 @@ function buildProsePage(content,width=612,height=792){
     else{block.text=joinWrappedLine(block.text,line.text);block.source.bottom=line.y;block.source.left=Math.min(block.source.left,line.x);block.source.right=Math.max(block.source.right,line.right);block.source.fontSize=Math.max(block.source.fontSize,line.size);block.source.itemIndices.push(...line.indices)}
     prev=line;
   }
-  return {status:'prose',blocks,metrics:{sourceItems:fragments.length,lines:joined.length,blocks:blocks.length},pageHeight:height};
+  if(isolated.note)blocks.push(isolated.note);
+  return {status:'prose',blocks,marginNote:isolated.note,metrics:{sourceItems:fragments.length,lines:joined.length,blocks:blocks.length},pageHeight:height};
 }
 
 function canJoinSourceBlocks(previous,next){
@@ -77,7 +102,7 @@ function canJoinSourceBlocks(previous,next){
   if(previous.layout!=='prose'||next.layout!=='prose')return false;
   const a=(previous.paragraphs||[]).map((text,i)=>({text,kind:previous.paragraphKinds?.[i]})).filter(x=>x.text.trim()).at(-1);
   const b=(next.paragraphs||[]).map((text,i)=>({text,kind:next.paragraphKinds?.[i]})).find(x=>x.text.trim());
-  if(!a||!b||a.kind==='heading'||b.kind==='heading'||a.kind==='list'||b.kind==='list'||a.kind==='caption'||b.kind==='caption')return false;
+  if(!a||!b||a.kind==='heading'||b.kind==='heading'||a.kind==='list'||b.kind==='list'||a.kind==='caption'||b.kind==='caption'||a.kind==='margin-note'||b.kind==='margin-note')return false;
   return a.text.length>=12&&b.text.length>=5&&!/[.!?…:;][”’"')\]]*$/u.test(a.text)&&!/[-\u2010\u2011]$/u.test(a.text)&&/^\p{Ll}/u.test(b.text);
 }
 
@@ -136,4 +161,89 @@ function clusterVectorRegions(paths,width,height){
   return {regions:clusters.filter(r=>r.count>=5&&r.w>=55&&r.h>=35&&r.w*r.h>=area*.012).map(r=>({x:Math.max(0,r.x-4),y:Math.max(0,r.y-4),w:Math.min(width,r.x+r.w+4)-Math.max(0,r.x-4),h:Math.min(height,r.y+r.h+4)-Math.max(0,r.y-4),kind:'vector'})),uncertain:false};
 }
 
-export { buildProsePage, joinWrappedLine, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions };
+// Shared operator inspection used by the reader and published-PDF probe.
+function inspectPageVisuals(list,ops,viewport,marginNote=null){
+  if(!ops||!list?.fnArray||!list?.argsArray)return {regions:[],vectorPaints:0,unsupportedArtwork:true};
+  const stack = [];
+  let matrix = [1,0,0,1,0,0];
+  const multiply = (a,b) => [a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+  const found = [];
+  let vectorPaints = 0, unsupportedArtwork = false;
+  const vectorPaths = [];
+  const paintOps=[ops.stroke,ops.fill,ops.eoFill,ops.fillStroke,ops.eoFillStroke,ops.closeStroke,ops.closeFillStroke,ops.closeEOFillStroke].filter(Number.isFinite);
+  const tags=[];
+  let fillColor=null,strokeColor=null,lineWidth=null;
+  const remember=()=>stack.push({matrix:matrix.slice(),fillColor,strokeColor,lineWidth});
+  const restore=()=>{const state=stack.pop();matrix=state?.matrix||[1,0,0,1,0,0];fillColor=state?.fillColor??null;strokeColor=state?.strokeColor??null;lineWidth=state?.lineWidth??null;};
+  // Only a detached margin-note page made entirely of publisher-marked
+  // white margin rectangles and an adjacent pale, thin rule may omit those
+  // decorative shapes. Never apply this exception when any other artwork exists.
+  const marginDecoration=(r,args)=>{
+    if(!marginNote)return false;
+    const path=args[1]?.length===1?args[1][0]:null;
+    const outer=r.x+r.w<=viewport.width*.07||r.x>=viewport.width*.93||r.y+r.h<=viewport.height*.07||r.y>=viewport.height*.93;
+    const rectangle=path?.length===13&&path[0]===0&&path[3]===1&&path[6]===1&&path[9]===1&&path[12]===4&&path[2]===path[5]&&path[4]===path[7]&&path[8]===path[11]&&path[1]===path[10];
+    if(outer&&rectangle&&tags.includes('Artifact')&&args[0]===ops.fill&&fillColor==='#ffffff'&&Math.abs(matrix[1])<.001&&Math.abs(matrix[2])<.001)return true;
+    const side=marginNote.side==='left'?r.x+r.w<=viewport.width*.07:r.x>=viewport.width*.93;
+    const noteTop=viewport.height-marginNote.source.top,noteBottom=viewport.height-marginNote.source.bottom;
+    const grey=/^#([a-f0-9]{2})\1\1$/i.exec(strokeColor||'');
+    return Boolean(side&&path?.length===6&&path[0]===0&&path[3]===1&&args[0]===ops.stroke&&r.w<=1&&r.h>=40&&r.y<=noteTop+3&&r.y+r.h>=noteBottom-3&&lineWidth>0&&lineWidth<=1&&grey&&parseInt(grey[1],16)>=190);
+  };
+  const boxFor = (rect, transform) => {
+    const corners=[[rect[0],rect[1]],[rect[2],rect[1]],[rect[0],rect[3]],[rect[2],rect[3]]].map(([x,y])=>viewport.convertToViewportPoint(transform[0]*x+transform[2]*y+transform[4],transform[1]*x+transform[3]*y+transform[5]));
+    const x=Math.max(0,Math.min(...corners.map(p=>p[0]))),y=Math.max(0,Math.min(...corners.map(p=>p[1])));
+    return {x,y,w:Math.min(viewport.width,Math.max(...corners.map(p=>p[0])))-x,h:Math.min(viewport.height,Math.max(...corners.map(p=>p[1])))-y};
+  };
+  for (let i=0;i<list.fnArray.length;i++) {
+    const op=list.fnArray[i], args=list.argsArray[i] || [];
+    // PDF.js 6.4 constructPath includes a paint operator. endPath is a
+    // clipping/non-painting instruction, not a drawn object.
+    if(op===ops.constructPath){
+      if(paintOps.includes(args[0])){
+        vectorPaints++;
+        if(args[2]?.length===4&&Array.from(args[2]).every(Number.isFinite)&&vectorPaths.length<601){
+          const r=boxFor(args[2],matrix);vectorPaths.push({...r,decoration:marginDecoration(r,args)});
+        }else unsupportedArtwork=true;
+      }else if(args[0]!==ops.endPath){unsupportedArtwork=true;vectorPaints++;}
+    }else if(paintOps.includes(op)||op===ops.shadingFill){vectorPaints++;unsupportedArtwork=true;}
+    if([ops.beginMarkedContent,ops.beginMarkedContentProps].filter(Number.isFinite).includes(op))tags.push(args[0]);
+    else if(op===ops.endMarkedContent)tags.pop();
+    if(op===ops.setFillRGBColor)fillColor=args[0];
+    else if(op===ops.setStrokeRGBColor)strokeColor=args[0];
+    else if(op===ops.setLineWidth)lineWidth=args[0];
+    else if([ops.setFillColorN,ops.setFillColor,ops.setFillGray,ops.setFillCMYKColor].filter(Number.isFinite).includes(op))fillColor=null;
+    else if([ops.setStrokeColorN,ops.setStrokeColor,ops.setStrokeGray,ops.setStrokeCMYKColor].filter(Number.isFinite).includes(op))strokeColor=null;
+    if ([ops.shadingFill,ops.paintImageXObjectRepeat,ops.paintInlineImageXObjectGroup,ops.paintImageMaskXObject,ops.paintImageMaskXObjectGroup,ops.paintImageMaskXObjectRepeat].filter(Number.isFinite).includes(op)) unsupportedArtwork=true;
+    if (op === ops.save) remember();
+    else if (op === ops.restore) restore();
+    else if (op === ops.transform && args.length===6) matrix=multiply(matrix,args);
+    else if (op === ops.paintFormXObjectBegin) { remember(); if(args[0]?.length===6) matrix=multiply(matrix,args[0]); }
+    else if (op === ops.paintFormXObjectEnd) restore();
+    else if (op === ops.paintImageXObject || op === ops.paintInlineImageXObject) {
+      const corners=[[0,0],[1,0],[0,1],[1,1]].map(([x,y])=>viewport.convertToViewportPoint(matrix[0]*x+matrix[2]*y+matrix[4],matrix[1]*x+matrix[3]*y+matrix[5]));
+      const x=Math.max(0,Math.min(...corners.map(c=>c[0]))), y=Math.max(0,Math.min(...corners.map(c=>c[1])));
+      const w=Math.min(viewport.width,Math.max(...corners.map(c=>c[0])))-x, h=Math.min(viewport.height,Math.max(...corners.map(c=>c[1])))-y;
+      if(w<=0||h<=0)continue;
+      if(w < 22 || h < 18 || w*h < viewport.width*viewport.height*.003){unsupportedArtwork=true;continue;}
+      const region={x,y,w,h,sourceY:matrix[5]+Math.max(0,matrix[1],matrix[3],matrix[1]+matrix[3])};
+      if(!found.some(r=>Math.abs(r.x-x)<3&&Math.abs(r.y-y)<3&&Math.abs(r.w-w)<3&&Math.abs(r.h-h)<3)) found.push(region);
+      if(found.length>=30) {unsupportedArtwork=true;break;}
+    }
+  }
+  const decorativeOnly=Boolean(marginNote&&!unsupportedArtwork&&!found.length&&vectorPaths.length&&vectorPaths.length===vectorPaints&&vectorPaths.every(r=>r.decoration));
+  const paths=decorativeOnly?[]:vectorPaths;
+  const decorationCount=decorativeOnly?vectorPaints:0;
+  if(decorativeOnly)vectorPaints=0;
+  const clustered=clusterVectorRegions(paths,viewport.width,viewport.height);
+  for(const region of clustered.regions){
+    if(!found.some(r=>r.x<region.x+region.w&&r.x+r.w>region.x&&r.y<region.y+region.h&&r.y+r.h>region.y)) found.push({...region,sourceY:viewport.height-region.y});
+    else unsupportedArtwork=true;
+  }
+  // Do not silently discard meaningful unclassified drawings (including bar patterns).
+  const unexplainedVector=paths.some(r=>r.w*r.h>viewport.width*viewport.height*.003&&!found.some(a=>r.x>=a.x-4&&r.y>=a.y-4&&r.x+r.w<=a.x+a.w+4&&r.y+r.h<=a.y+a.h+4));
+  return {regions:found.sort((a,b)=>a.y-b.y),vectorPaints,decorationCount,unsupportedArtwork:unsupportedArtwork||clustered.uncertain||unexplainedVector||(vectorPaints>=5&&!clustered.regions.length)};
+}
+function usableCachedPdfPage(block,schemaVersion,anchoredPages){
+  return !!block&&!block.pending&&Number.isInteger(block.page)&&block.page>0&&Array.isArray(block.paragraphs)&&[3,4,5,6,7,8,9,10].includes(schemaVersion)&&(schemaVersion===10||block.ocr||anchoredPages.has(block.page));
+}
+export { usableCachedPdfPage, inspectPageVisuals, buildProsePage, joinWrappedLine, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions };

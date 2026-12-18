@@ -6,6 +6,9 @@ on:
       - 'benchmarks/published/references/**'
       - 'scripts/fetch-published.py'
       - 'scripts/probe-published.mjs'
+      - 'tests/browser_published_reader.py'
+      - 'public/document-engine.mjs'
+      - 'public/pdf-reader.js'
       - '.github/workflows/published-probe.yml'
   workflow_dispatch:
 permissions:
@@ -27,9 +30,16 @@ jobs:
         run: python scripts/fetch-published.py
       - name: Run exploratory PDF.js text-engine probe
         run: node scripts/probe-published.mjs
+      - run: npm run build:imports
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Verify real-PDF reflow and original-page pixels in the reader
+        run: python tests/browser_published_reader.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: published-probe-report
-          path: benchmarks/published/probe-report.json
+          path: |
+            benchmarks/published/probe-report.json
+            benchmarks/published/browser-probe-report.json
           if-no-files-found: warn

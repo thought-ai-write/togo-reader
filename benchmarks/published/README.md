@@ -93,3 +93,38 @@ human-review all labels/reference transcriptions, measure actual reader output
 and artwork/fallback, score reading order and OCR, and perform a paired CPU
 Docling comparison on identical original pages. The synthetic Docling trial
 does not supply that evidence.
+
+## G3.2B — reflow and original artwork routing
+
+The published speech had 158 PDF.js `constructPath` operations, all paired with
+`endPath` clipping rather than painting. The old reader counted them as visual
+artwork and could substitute a source page for correct prose. The shared
+operator classifier now counts actual paint operations, still conservatively
+deferring unrecognized/unsupported paints. The NIST page had one detached
+90-degree margin note, two tagged white outer-margin rectangles and a thin gray
+margin rule. The text is retained as an independent selectable note (not
+deleted), and only those tightly constrained decorations can be omitted when
+the page contains no other artwork. Multiple/overlapping rotations, RTL,
+vertical scripts and ambiguous paintings remain source-deferred.
+
+[Updated measured engine results](seed-reflow-results-2026-12-18.json):
+on both speech p22 and NIST p4, the probe found 100% provisional character and
+word accuracy and exact paragraph boundaries. The NIST reference was transcribed
+from the displayed source, not copied from PDF.js extraction, and is
+explicitly non-human-reviewed. The other seven pages remain original-layout
+routes, including NIST p16 where unclassified actual paint remains.
+Unlike raw path counts, painted-vector counts distinguish the invisible clip
+operations. Two prose candidates are not a corpus-wide fidelity verdict.
+
+The published-probe workflow also runs `python tests/browser_published_reader.py`
+after pinned downloads, building imports and installing Playwright Chromium.
+It verifies exact reconstructed body paragraphs in order (allowing existing
+running-head suppression) and checks full original-page canvases against an
+independent render of the same source page at the same PDF.js viewport.
+The pixel comparator samples 128×128 with tolerance two channel values and
+requires ≥99.5% matching pixels plus identical canvas dimensions and nonblank
+pixels. The CI report contains metrics only; no source PDFs or screenshots
+are uploaded. Desktop covers all nine seed pages; mobile covers four selected
+pages. This is a same-renderer crop/wrong-page/blank detection test, not a
+human assessment of chart readability or visual fidelity. It is not a Docling
+comparison.

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { assertCurrentShellCache } from './release-contract.mjs';
 import { readFile } from 'node:fs/promises';
 
-const [html, reader, css, serviceWorker, netlify] = await Promise.all([
+const [html, reader, css, serviceWorker, netlify, engine] = await Promise.all([
   readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
   readFile(new URL('../public/pdf-reader.js', import.meta.url), 'utf8'),
   readFile(new URL('../public/style.css', import.meta.url), 'utf8'),
   readFile(new URL('../public/sw.js', import.meta.url), 'utf8'),
-  readFile(new URL('../netlify.toml', import.meta.url), 'utf8')
+  readFile(new URL('../netlify.toml', import.meta.url), 'utf8'),
+  readFile(new URL('../public/document-engine.mjs', import.meta.url), 'utf8')
 ]);
 
 test('PDF import and reader controls are integrated into the existing Folio page', () => {
@@ -76,7 +77,7 @@ test('PDF reader includes layout fallback, source-page links, selectable highlig
   assert.match(reader, /rootMargin: '1000px 0px'/, 'nearby pages should be prepared lazily');
   assert.match(reader, /paragraphKinds/, 'extracted heading structure should be retained');
   assert.match(reader, /detectRepeatedRunningMatter/, 'repeated running headers/footers should be detected conservatively');
-  assert.match(reader, /schemaVersion: 9/, 'stale text caches should be rebuilt when extraction behavior changes');
+  assert.match(reader, /schemaVersion: 10/, 'stale text caches should be rebuilt when extraction behavior changes');
   assert.match(css, /pdf-reflow-page-pending/, 'pending pages need lightweight placeholders');
 });
 
@@ -118,11 +119,13 @@ test('PDF.js loader tries fallback origins and reports useful failure details', 
 
 test('reflow v2 keeps embedded artwork and handles unreliable text without inventing characters', () => {
   assert.match(reader, /getOperatorList\(\)/);
-  assert.match(reader, /ops\.paintImageXObject/);
+  assert.match(reader, /inspectPageVisuals\(await page\.getOperatorList\(\),pdfjs\.OPS/);
+  assert.match(engine, /ops\.paintImageXObject/);
   assert.match(reader, /appendReadingFigure\(section,block\.page,region/);
   assert.match(reader, /block\.corruptText/);
   assert.match(reader, /block\.vectorHeavy/);
-  assert.match(reader, /anchoredPages\.has\(index\+1\)/);
+  assert.match(reader, /usableCachedPdfPage\(block,cached\.schemaVersion,anchoredPages\)/);
+  assert.match(engine, /anchoredPages\.has\(block\.page\)/);
   assert.match(reader, /block\.ocr/);
 });
 
