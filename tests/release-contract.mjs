@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Bump this one expectation with public/sw.js when the offline shell changes.
 // Keep asset-specific assertions in the individual feature tests.
-export const EXPECTED_SHELL_CACHE = 'folio-shell-v44';
+export const EXPECTED_SHELL_CACHE = 'folio-shell-v45';
 
 export function assertCurrentShellCache(sw) {
   assert.ok(sw.includes("const CACHE_NAME = '" + EXPECTED_SHELL_CACHE + "';"),

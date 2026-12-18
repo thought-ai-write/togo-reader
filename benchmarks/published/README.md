@@ -32,4 +32,64 @@ Create a local manifest.json using the example below. No actual PDF, reference t
 
 Run npm install and then node scripts/benchmark-published.mjs benchmarks/published/manifest.json. The report scores labelled ordinary prose against the same character/word targets and checks explicitly expected source fallback. It does not score visual fidelity: compare original and reader artwork, labels, captions, and order manually and record missing/duplicated figures separately.
 
-Corpus status: candidate catalogues identified; no published benchmark measurements yet. The corpus requires human-reviewed reference labels.
+Historical intake status: candidate catalogues identified; the corpus requires human-reviewed reference labels. See the exploratory seed below for the subsequent measured baseline.
+
+## G3.2A — pinned exploratory seed (2026-12-18)
+
+Six independent publications have now been downloaded from their publishers and
+SHA-256 pinned in [seed-manifest.json](seed-manifest.json) (one primarily assigned
+to each of the six corpus categories). The seed includes 9 physical PDF pages,
+not 30 publications. The scanned book, atlas chapter, report and speech are
+original published files, not generated fixtures. Only source metadata and
+public-domain provisional text references are committed; source PDFs remain local.
+Where a government publication incorporates separately credited third-party
+material, keep the original credits and do not assume redistribution rights.
+
+Reproduce with Node 22+ and Python 3.12+:
+
+```sh
+npm install --no-audit --no-fund
+python scripts/fetch-published.py
+node scripts/probe-published.mjs
+```
+
+The fetcher accepts only the checked-in HTTPS publisher URLs, limits download size
+and time, verifies bytes and SHA-256 before writing a PDF, and refuses changed
+cached bytes. The probe again checks the digest and physical page count. Its
+output is `probe-report.json` (locally ignored). A dated measured result is
+[seed-results-2026-12-18.json](seed-results-2026-12-18.json). PDF.js version is
+recorded. This is **not** a release gate: an observed quality problem is evidence,
+not a test-run exception. Malformed metadata/parser errors are exceptions.
+
+Two references were transcribed from rendered source pages, independently of
+PDF.js text extraction, by the assistant; they are explicitly provisional
+(`referenceReviewed: false`), not human-verified. One is currently unscorable
+because it falls back at the text-engine stage. Paragraph boundary F1 is only
+reported where normalized reference and output text are identical (so offsets
+are comparable); otherwise it is null. Page numbers are included in these
+references; they are not silently dropped. Figure inventories are model-visual
+observations of the original pages only, not reader fidelity checks.
+
+### Results and next actions
+
+Before correction, the speech on physical page 22 had 1 character error and
+2 word errors: 99.942% character and 99.222% word accuracy. The dashed page folio
+was concatenated to the opening continuation. The narrow margin-folio isolation
+fix retains text and source indices, separates the folio from body prose, and
+achieved 100% character/word accuracy and exact block boundaries (F1 1.0) on
+that same provisional reference. This does not extrapolate to other pages.
+The post-fix JSON records 1 provisional scored page, 0 human-reviewed pages,
+and 8 non-prose text-engine routes. Two are image-only/embedded-OCR scan
+fallbacks, plus the rasterized atlas page; complex charts and multi-column
+reports also defer. In particular, a single rotated marginal availability
+notice forces otherwise ordinary NIST prose to legacy. That is a reflow
+coverage issue, not a verified loss of text. The income chart is reported as
+unreliable encoding; its visual preservation must still be checked in-app.
+The speech includes 158 PDF path operators despite its visually plain prose,
+so actual reader routing must be reviewed; operator counts are not figure counts.
+
+G3.2B priorities: build the missing 24 independent publications (five/category),
+human-review all labels/reference transcriptions, measure actual reader output
+and artwork/fallback, score reading order and OCR, and perform a paired CPU
+Docling comparison on identical original pages. The synthetic Docling trial
+does not supply that evidence.
