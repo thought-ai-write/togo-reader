@@ -52,8 +52,18 @@ def target_section(page, number):
         page.locator("#pdfPageInput").fill(str(number))
         page.locator("#pdfPageInput").press("Enter")
     section = page.locator(f'#pdfReflowContent .pdf-reflow-page[data-page="{number}"][data-rendered="true"]')
-    section.wait_for(state="attached")
-    section.scroll_into_view_if_needed()
+    # Lazy extraction can replace a section between locating it and scrolling
+    # it. Poll fresh DOM state atomically; never keep a detached ElementHandle.
+    page.wait_for_function("""number => {
+        const viewport=document.querySelector('#pdfViewport');
+        const section=document.querySelector('#pdfReflowContent .pdf-reflow-page[data-page="'+number+'"][data-rendered="true"]');
+        if(!viewport||!section)return false;
+        const r=section.getBoundingClientRect(),v=viewport.getBoundingClientRect();
+        if(r.height>0&&r.bottom>v.top&&r.top<v.bottom)return true;
+        section.scrollIntoView({block:'start',behavior:'instant'});
+        return false;
+    }""", arg=number)
+    section.wait_for(state="visible")
     return section
 
 def verify_prose(section, id, number):
@@ -134,6 +144,7 @@ def main():
                         page.wait_for_function("Boolean(window.FolioPDFLibrary && window.FolioImport)")
                         open_pdf(page, SOURCES[id])
                         for number, route in pages:
+                            print(f"Checking {id} PDF page {number} at {viewport['width']} px",flush=True)
                             section=target_section(page, number)
                             evidence=verify_prose(section,id,number) if route=="prose" else verify_source(section,id,number)
                             row={"id":id,"page":number,"viewport":viewport,"route":route,**evidence}

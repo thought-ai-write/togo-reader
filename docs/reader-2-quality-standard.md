@@ -234,3 +234,9 @@ comparison (same renderer, not independent visual ground truth). See the
 [updated published benchmark](../benchmarks/published/README.md).
 The full 30-publication human-reviewed corpus, OCR, complex order recovery and
 real-document Docling comparisons remain G3.2C.
+
+First published browser attempt (50240675894): both Alice pages and atlas page
+3 had identical sampled full-source pixels at desktop dimensions. It stopped
+on a detached element while scrolling after the reader's lazy DOM replacement.
+The test now queries fresh DOM state in an atomic browser poll before checking
+the same content and pixel invariants. No fidelity assertion was relaxed.
