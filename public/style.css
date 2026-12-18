@@ -1249,8 +1249,9 @@ body.universal-html-mode.html-book-mode #htmlBookViewport[aria-busy="true"]{curs
 /* Page counter changes must not resize the reading viewport. */
 body.universal-html-mode.html-book-mode .unified-html-toolbar{flex:0 0 auto;flex-wrap:nowrap}
 
-/* Fixed book geometry must not inherit the old scrolling reader's animated
-   padding/typography or its mobile focus-mode bottom dock clearance. */
-body.universal-html-mode.html-book-mode .reader-main{padding:0;transition:none}
+/* The app frame becomes a column flex container in book mode. Its legacy
+   .layout auto inline margins otherwise make the cross-axis width depend on
+   the very text columns we are measuring, instead of on the viewport. */
+body.universal-html-mode.html-book-mode .layout{width:100%;max-width:none;min-width:0;margin:0;flex:1 1 0;height:0;overflow:hidden}
+body.universal-html-mode.html-book-mode .reader-main{flex:1 1 0;width:0;min-width:0;padding:0;transition:none}
 body.universal-html-mode.html-book-mode #readingContent.reading-column{transition:none}
-body.universal-html-mode.html-book-mode .html-book-viewport{contain:size layout}
