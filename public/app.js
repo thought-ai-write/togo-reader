@@ -99,16 +99,72 @@
   const textViewport=()=>$('#htmlBookViewport');
   function htmlActive(){return Boolean(book)&&document.body.classList.contains('universal-html-mode')&&!document.body.classList.contains('pdf-mode');}
   function captureTextPlace(){return textPagination?.captureTextAnchor(renderedBlockElements,textViewport(),textBookMode)||null;}
-  function textControls(){const v=textViewport();$('#htmlBookToggle').textContent=textBookMode?'Continuous reading':'Book pages';$('#htmlBookToggle').setAttribute('aria-pressed',String(textBookMode));$('#htmlBookPrev').hidden=!textBookMode;$('#htmlBookNext').hidden=!textBookMode;$('#htmlBookCounter').hidden=!textBookMode;$('#htmlExitImmersive').hidden=!textImmersive;v.setAttribute('aria-busy',String(textLayoutPending));const width=v.clientWidth||1;$('#htmlBookCounter').textContent=Math.min(Math.max(1,Math.round(v.scrollLeft/width)+1),Math.max(1,Math.round(textExtent/width)))+' / '+Math.max(1,Math.round(textExtent/width));$('#htmlBookPrev').disabled=textLayoutPending||v.scrollLeft<2;$('#htmlBookNext').disabled=textLayoutPending||v.scrollLeft>=textExtent-width-2;}
+  function textControls(){
+    const v=textViewport(),previous=$('#htmlBookPrev'),next=$('#htmlBookNext'),counter=$('#htmlBookCounter');
+    $('#htmlBookToggle').textContent=textBookMode?'Continuous reading':'Book pages';
+    $('#htmlBookToggle').setAttribute('aria-pressed',String(textBookMode));
+    previous.hidden=next.hidden=counter.hidden=!textBookMode;
+    $('#htmlExitImmersive').hidden=!textImmersive;
+    v.setAttribute('aria-busy',String(textLayoutPending));
+    // Preserve the last committed controls during a relayout. A turn on those
+    // controls is queued, not discarded; only a book with no measured extent
+    // yet has no usable navigation.
+    if(textLayoutPending){
+      if(!textExtent){previous.disabled=next.disabled=true;counter.textContent='…';}
+      return;
+    }
+    const width=v.clientWidth||1,pages=Math.max(1,Math.round(textExtent/width));
+    counter.textContent=Math.min(Math.max(1,Math.round(v.scrollLeft/width)+1),pages)+' / '+pages;
+    previous.disabled=!textExtent||v.scrollLeft<2;
+    next.disabled=!textExtent||v.scrollLeft>=textExtent-width-2;
+  }
   function setTextClasses(){document.body.classList.toggle('html-book-mode',textBookMode&&htmlActive());document.body.classList.toggle('html-reader-immersive',textImmersive&&htmlActive());textControls();}
   function textGeometry(){const v=textViewport();return v.clientWidth+'x'+v.clientHeight;}
   function measureTextBook(){const v=textViewport(),article=$('#readingContent'),w=v.clientWidth,h=v.clientHeight;if(!w||!h)return false;const side=Math.max(14,Math.round((w-Math.min(settings.textWidth,w-28))/2));article.style.setProperty('--html-book-width',w+'px');article.style.setProperty('--html-book-height',h+'px');article.style.setProperty('--html-book-side',side+'px');article.style.setProperty('--html-book-extent',w+'px');const origin=v.getBoundingClientRect().left-v.scrollLeft;const last=renderedBlockElements.at(-1);const rect=last?.getClientRects();const right=rect?.length?rect[rect.length-1].right-origin+side:w;textExtent=textPagination.pageExtent(right,w);article.style.setProperty('--html-book-extent',textExtent+'px');textMeasuredGeometry=textGeometry();return true;}
   function textBookPosition(){const v=textViewport();return textBookMode&&v.clientWidth&&v.clientHeight?{column:Math.round(v.scrollLeft/v.clientWidth),layout:JSON.stringify([v.clientWidth,v.clientHeight,settings.font,settings.fontSize,settings.lineHeight,settings.textWidth,settings.textAlign,settings.paragraphSpacing,settings.letterSpacing,settings.wordSpacing,settings.paragraphIndent,settings.dropCap,textImmersive])}:null;}
   function jumpTextPlace(anchor){const found=textPagination?.locateTextAnchor(anchor);if(!found?.rect)return false;if(textBookMode){const v=textViewport(),w=v.clientWidth;const left=v.scrollLeft+found.rect.left-v.getBoundingClientRect().left;v.scrollTo({left:Math.max(0,Math.min(textExtent-w,Math.floor(Math.max(0,left)/w)*w)),top:0,behavior:'instant'});}else{window.scrollTo({top:Math.max(0,window.scrollY+found.rect.top-64),behavior:'instant'});}return true;}
-  async function layoutTextReader(anchor=textAnchor,savedColumn=null){const token=++textLayoutToken;clearTimeout(textResizeTimer);const source=book?.sourceUrl;textLayoutPending=true;setTextClasses();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));if(token!==textLayoutToken||source!==book?.sourceUrl||!htmlActive())return false;if(textBookMode&&!measureTextBook()){textLayoutPending=false;pendingTextTurn=0;textControls();return false;}const v=textViewport(),sameLayout=textBookMode&&savedColumn&&savedColumn.layout===textBookPosition()?.layout&&Number.isInteger(savedColumn.column)&&savedColumn.column>=0&&savedColumn.column*v.clientWidth<=textExtent-v.clientWidth+1;if(sameLayout)v.scrollTo({left:savedColumn.column*v.clientWidth,top:0,behavior:'instant'});else if(anchor)jumpTextPlace(anchor);else if(textBookMode)v.scrollLeft=0;textLayoutPending=false;textAnchor=captureTextPlace()||anchor;lastPositionWrite=0;updateProgress();textControls();const turn=pendingTextTurn;pendingTextTurn=0;if(turn&&textBookMode)turnTextBook(turn);return true;}
+  async function layoutTextReader(anchor=textAnchor,savedColumn=null){
+    const token=++textLayoutToken,source=book?.sourceUrl;
+    clearTimeout(textResizeTimer);textResizeTimer=0;
+    textLayoutPending=true;
+    let completed=false;
+    try{
+      setTextClasses();
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      if(token!==textLayoutToken||source!==book?.sourceUrl||!htmlActive())return false;
+      if(textBookMode&&!measureTextBook())return false;
+      const v=textViewport();
+      const sameLayout=textBookMode&&savedColumn&&savedColumn.layout===textBookPosition()?.layout&&Number.isInteger(savedColumn.column)&&savedColumn.column>=0&&savedColumn.column*v.clientWidth<=textExtent-v.clientWidth+1;
+      if(sameLayout)v.scrollTo({left:savedColumn.column*v.clientWidth,top:0,behavior:'instant'});
+      else if(anchor)jumpTextPlace(anchor);
+      else if(textBookMode)v.scrollLeft=0;
+      textAnchor=captureTextPlace()||anchor;
+      completed=true;
+      return true;
+    }finally{
+      // Only the current document/layout owner can release the busy state.
+      // Resize/font observers must not invalidate an in-flight measurement.
+      if(token===textLayoutToken&&source===book?.sourceUrl){
+        textLayoutPending=false;
+        const turn=pendingTextTurn;pendingTextTurn=0;
+        textControls();
+        if(completed){lastPositionWrite=0;updateProgress();}
+        if(completed&&turn&&textBookMode)turnTextBook(turn);
+      }
+    }
+  }
   async function toggleTextBook(){if(!htmlActive()||restoringHtmlPosition)return;textPagination=await textPaginationPromise;if(!textPagination){toast('Book pagination unavailable.',false);return;}const anchor=captureTextPlace()||textAnchor;textBookMode=!textBookMode;pendingTextTurn=0;textMeasuredGeometry='';$('#htmlBookToggle').closest('details').open=false;await layoutTextReader(anchor);}
   function turnTextBook(direction){if(!htmlActive()||!textBookMode||activeModal||document.querySelector('dialog[open]'))return;if(textLayoutPending){pendingTextTurn=Math.sign(direction);return;}const v=textViewport();v.scrollTo({left:textPagination.pageTarget(v.scrollLeft,v.clientWidth,textExtent,direction),top:0,behavior:'instant'});textAnchor=captureTextPlace();lastPositionWrite=0;updateProgress();textControls();}
-  function queueTextLayout(force=false){if(!htmlActive()||!textBookMode||restoringHtmlPosition)return;if(!force&&textGeometry()===textMeasuredGeometry)return;const anchor=textAnchor;textLayoutToken++;textLayoutPending=true;textControls();clearTimeout(textResizeTimer);textResizeTimer=setTimeout(()=>void layoutTextReader(anchor),100);}
+  function queueTextLayout(force=false){
+    if(!htmlActive()||!textBookMode||restoringHtmlPosition||textLayoutPending)return;
+    if(!force&&textGeometry()===textMeasuredGeometry)return;
+    // Schedule once rather than invalidate/restart the task on each resize.
+    // Measurements read live geometry after two frames, so notifications that
+    // arrive while this job is queued or running are already covered.
+    const anchor=textAnchor;
+    textLayoutPending=true;textControls();
+    textResizeTimer=setTimeout(()=>{textResizeTimer=0;void layoutTextReader(anchor);},100);
+  }
   function setTextImmersive(value){if(!htmlActive()||restoringHtmlPosition)return;const anchor=captureTextPlace()||textAnchor;textImmersive=Boolean(value);$('#htmlEnterImmersive').closest('details').open=false;if(textImmersive)window.FolioImport?.closeLibrary();void layoutTextReader(anchor);}
   let showOnlySaved = false;
   let renderGeneration = 0;
@@ -516,7 +572,7 @@
       book=selected;
       textPagination=await textPaginationPromise;
       if(requestId!==loadGeneration)return null;
-      textLayoutToken++;clearTimeout(textResizeTimer);textLayoutPending=false;pendingTextTurn=0;textMeasuredGeometry='';textImmersive=false;textBookMode=Boolean(textPagination&&savedPosition?.readingLayout==='book');textAnchor=null;textExtent=0;
+      textLayoutToken++;clearTimeout(textResizeTimer);textResizeTimer=0;pendingTextTurn=0;textMeasuredGeometry='';textImmersive=false;textBookMode=Boolean(textPagination&&savedPosition?.readingLayout==='book');textLayoutPending=textBookMode;textAnchor=null;textExtent=0;
       currentBlockId='';currentBlockIndex=0;currentSection='';
       htmlDiscoverOrigin=null;htmlSearchMatches=[];htmlSearchMatchIndex=-1;
       $('#discoverReturnWrap').hidden=true;$('#searchMatchNavigator').hidden=true;
@@ -539,7 +595,7 @@
       window.dispatchEvent(new CustomEvent('folio:library-changed'));
       return book;
     }catch(error){if(requestId===loadGeneration){window.FolioHtmlLibrary.lastError=error?.message||'Could not open document.';toast(window.FolioHtmlLibrary.lastError,false);}return null;}
-    finally{if(requestId===loadGeneration){restoringHtmlPosition=false;isLoading=false;setImportBusy(false);lastPositionWrite=0;updateProgress();}}
+    finally{if(requestId===loadGeneration){if(restoringHtmlPosition&&textLayoutPending){textLayoutPending=false;textControls();}restoringHtmlPosition=false;isLoading=false;setImportBusy(false);lastPositionWrite=0;updateProgress();}}
   }
 
   function renderBlockMarkup(block, index, isFirstParagraph = false) {
@@ -1346,7 +1402,7 @@
     async openPrepared(value){const stored=await cacheBook(value.sourceUrl,value);rememberBook(cacheUrlKey(value.sourceUrl),{book:value,cachedAt:Date.now(),persistent:stored});const opened=await loadBook(value.sourceUrl,{keepPosition:true});return Boolean(stored&&opened);},
     async remove(url){const key=cacheUrlKey(url);for(const [alias,value] of memoryBookCache)if(alias===key||cacheUrlKey(value.book?.sourceUrl)===key)memoryBookCache.delete(alias);const db=await openBookCache();await new Promise((resolve,reject)=>{const tx=db.transaction(CACHE_STORE_NAME,'readwrite');tx.objectStore(CACHE_STORE_NAME).delete(key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});removeLibraryItem(url);window.dispatchEvent(new CustomEvent('folio:library-changed'));},
     savePosition(){if(book&&!document.body.classList.contains('pdf-mode')){lastPositionWrite=0;updateProgress();}},
-    closePanels:()=>{closeModal(false);textLayoutToken++;clearTimeout(textResizeTimer);textLayoutPending=false;pendingTextTurn=0;textMeasuredGeometry='';textImmersive=false;document.body.classList.remove('html-book-mode','html-reader-immersive');}
+    closePanels:()=>{closeModal(false);textLayoutToken++;clearTimeout(textResizeTimer);textResizeTimer=0;textLayoutPending=false;pendingTextTurn=0;textMeasuredGeometry='';textImmersive=false;document.body.classList.remove('html-book-mode','html-reader-immersive');}
   };
   $('#htmlBookToggle').addEventListener('click',()=>void toggleTextBook());
   $('#htmlBookPrev').addEventListener('click',()=>turnTextBook(-1));

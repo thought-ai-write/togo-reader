@@ -229,13 +229,40 @@ def main():
                 page.wait_for_function("""() => {const v=document.querySelector('#htmlBookViewport');return document.body.classList.contains('html-book-mode')&&v.getAttribute('aria-busy')==='false'&&v.scrollLeft>100;}""")
                 assert page.locator("#htmlBookViewport").evaluate("(v)=>Math.round(v.scrollLeft/v.clientWidth)") == saved_column
                 print("Text book after reload:", text_page_snapshot(), flush=True)
-                page.locator("#htmlBookPrev").click()
                 try:
+                    page.locator("#htmlBookPrev").click()
                     page.wait_for_function("document.querySelector('#htmlBookViewport').scrollLeft<2")
                     page.wait_for_function("""() => {const v=document.querySelector('#htmlBookViewport');const u=localStorage.getItem('folio-last-html-id-v1');const p=JSON.parse(localStorage.getItem('folio-positions-v1')||'{}')[u];return v.getAttribute('aria-busy')==='false'&&v.scrollLeft<2&&p?.textBookPosition?.column===0;}""")
                 except Exception:
                     print("Text book previous-page failure:", text_page_snapshot(), "page errors:", errors, flush=True)
                     raise
+                # A viewport resize and repeated observer-style notifications
+                # must not strand the reader in an unfinished layout.
+                page.set_viewport_size({"width": size["width"] - 24, "height": size["height"] - 32})
+                page.evaluate("""async () => {
+                    for(let i=0;i<16;i++){
+                        window.dispatchEvent(new Event('resize'));
+                        await new Promise(r=>requestAnimationFrame(r));
+                    }
+                }""")
+                page.wait_for_function("""() => {
+                    const v=document.querySelector('#htmlBookViewport');
+                    const u=localStorage.getItem('folio-last-html-id-v1');
+                    const p=JSON.parse(localStorage.getItem('folio-positions-v1')||'{}')[u];
+                    const layout=JSON.parse(p?.textBookPosition?.layout||'[]');
+                    return v.getAttribute('aria-busy')==='false' && !document.querySelector('#htmlBookNext').disabled
+                        && v.scrollLeft<2 && p?.textBookPosition?.column===0
+                        && layout[0]===v.clientWidth && layout[1]===v.clientHeight;
+                }""")
+                page.locator("#htmlBookNext").click()
+                page.wait_for_function("document.querySelector('#htmlBookViewport').scrollLeft>100")
+                page.locator("#htmlBookPrev").click()
+                page.wait_for_function("document.querySelector('#htmlBookViewport').scrollLeft<2")
+                page.set_viewport_size(size)
+                page.wait_for_function("""() => {
+                    const v=document.querySelector('#htmlBookViewport');
+                    return v.getAttribute('aria-busy')==='false' && v.scrollLeft<2;
+                }""")
                 page.locator(".unified-html-toolbar details summary").click()
                 page.locator("#htmlEnterImmersive").click()
                 page.wait_for_function("document.body.classList.contains('html-reader-immersive')")

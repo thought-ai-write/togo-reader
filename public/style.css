@@ -1248,3 +1248,9 @@ body.universal-html-mode.html-book-mode #htmlBookViewport[aria-busy="true"]{curs
 
 /* Page counter changes must not resize the reading viewport. */
 body.universal-html-mode.html-book-mode .unified-html-toolbar{flex:0 0 auto;flex-wrap:nowrap}
+
+/* Fixed book geometry must not inherit the old scrolling reader's animated
+   padding/typography or its mobile focus-mode bottom dock clearance. */
+body.universal-html-mode.html-book-mode .reader-main{padding:0;transition:none}
+body.universal-html-mode.html-book-mode #readingContent.reading-column{transition:none}
+body.universal-html-mode.html-book-mode .html-book-viewport{contain:size layout}
