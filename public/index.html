@@ -89,11 +89,11 @@
         <div class="reader-inner">
           <header class="unified-html-toolbar" aria-label="Reading controls">
             <button type="button" data-library-toggle aria-label="Toggle document library" aria-expanded="false" title="Library">☰</button>
-            <strong id="unifiedHtmlTitle">Document</strong>
+            <strong id="unifiedHtmlTitle">Document</strong><div id="htmlBookTurns" class="html-book-turns"><button type="button" id="htmlBookPrev" aria-label="Previous reading page" hidden>‹</button><span id="htmlBookCounter" aria-label="Reading page" hidden></span><button type="button" id="htmlBookNext" aria-label="Next reading page" hidden>›</button></div>
             <button type="button" id="unifiedHtmlSearch" title="Search" aria-label="Search document">⌕</button>
             <button type="button" id="unifiedHtmlSave" title="Save reading place" aria-label="Save reading place">♧</button>
             <button type="button" id="unifiedHtmlSettings" title="Reading appearance" aria-label="Reading appearance">Aa</button>
-            <details><summary title="More options" aria-label="More options">⋯</summary><div class="unified-html-menu"><button type="button" id="unifiedHtmlContents">Contents</button><button type="button" id="unifiedHtmlMarkers">Saved places</button><button type="button" id="unifiedHtmlTools">Reading activity and backup</button><button type="button" data-sync-open>Account &amp; cloud backup</button></div></details>
+            <details><summary title="More options" aria-label="More options">⋯</summary><div class="unified-html-menu"><button type="button" id="htmlBookToggle" aria-pressed="false">Book pages</button><button type="button" id="htmlEnterImmersive">Immersive reading</button><button type="button" id="unifiedHtmlContents">Contents</button><button type="button" id="unifiedHtmlMarkers">Saved places</button><button type="button" id="unifiedHtmlTools">Reading activity and backup</button><button type="button" data-sync-open>Account &amp; cloud backup</button></div></details>
           </header>
           <div class="loading-state" id="loadingState">
             <div class="loading-bookmark"></div><div class="skeleton skeleton-eyebrow"></div><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-author"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div><div class="loading-copy">Open a saved book or import a document.</div>
@@ -113,7 +113,8 @@
             <div class="toolbar-right"><button class="toolbar-button" id="studyDeskInline" type="button" title="Research and study desk" aria-label="Research and study desk"><svg viewBox="0 0 24 24"><path d="M5 4.5h14v15H5zM8 8h8M8 11.5h8M8 15h5"/><path d="M8 2.5v4M16 2.5v4"/></svg><span>Study desk</span></button><button class="toolbar-button" id="languageLearningInline" type="button" title="Language learning" aria-label="Language learning"><svg viewBox="0 0 24 24"><path d="M4 5h10M9 3v2c0 5-2.5 8-5 10M5 9c1.3 2.2 3 3.8 5.2 5M13 20l4-10 4 10M14.5 17h5"/></svg><span>Language</span></button><button class="toolbar-button" id="bookmarkSpot" type="button" title="Save this place" aria-label="Save this place"><svg viewBox="0 0 24 24"><path d="M6.5 4.5h11v15l-5.5-3.6-5.5 3.6z"/></svg><span>Save place</span></button><button class="toolbar-button settings-inline" id="settingsOpenInline" type="button" title="Reading settings" aria-label="Reading settings"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="17" r="2"/></svg><span>Type & layout</span></button></div>
           </div>
 
-          <article class="reading-column" id="readingContent" aria-label="Book text" hidden></article>
+          <button type="button" id="htmlExitImmersive" class="reader-exit-immersive" hidden aria-label="Exit immersive reading">×</button>
+          <div id="htmlBookViewport" class="html-book-viewport" aria-label="Document reading area" tabindex="0"><article class="reading-column" id="readingContent" aria-label="Book text" hidden></article></div>
 
           <div class="chapter-navigation" id="chapterNavigation" hidden>
             <button class="chapter-nav-card previous" id="previousChapter" type="button"><span class="nav-overline"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg> PREVIOUS</span><span class="nav-chapter-title" id="previousTitle">Previous chapter</span></button>

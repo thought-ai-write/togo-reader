@@ -1210,3 +1210,48 @@ body.pdf-mode .pdf-book-active .pdf-reflow-content::after{content:'';position:ab
 .unified-library button:focus-visible,.unified-html-toolbar button:focus-visible,.unified-html-toolbar summary:focus-visible,.reader-first-toolbar button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 @media(pointer:coarse){.unified-library button,.unified-library select,.unified-library input:not([type=checkbox]){min-height:44px}.unified-html-toolbar button,.unified-html-toolbar summary{min-height:44px;min-width:40px}.unified-document-row>button:last-child{min-width:44px}}
 @media(prefers-reduced-motion:reduce){.unified-library,.pdf-viewport,.unified-html-toolbar{scroll-behavior:auto!important}.pdf-placeholder-spinner{animation:none!important}}
+
+/* Shared reading environment: HTML imports gain screen columns without changing source blocks. */
+.html-book-turns{display:flex;align-items:center;gap:2px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.html-book-turns [hidden]{display:none!important}
+.html-book-turns:has(#htmlBookPrev[hidden]){display:none}
+.html-book-turns button{font-size:22px;line-height:1;padding:4px 8px;min-width:32px}
+.html-book-turns button:disabled{opacity:.35;cursor:default}
+#htmlBookCounter{font-size:10px;color:var(--muted)}
+.html-book-viewport{min-width:0;outline-offset:-2px}
+.html-book-viewport:focus:not(:focus-visible){outline:none}
+body.universal-html-mode.html-book-mode:not(.pdf-mode){overflow:hidden}
+body.universal-html-mode.html-book-mode .app-frame{display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden}
+body.universal-html-mode.html-book-mode .layout{flex:1;min-height:0;height:100%;align-items:stretch}
+body.universal-html-mode.html-book-mode .reader-main,body.universal-html-mode.html-book-mode .reader-inner{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;width:100%}
+body.universal-html-mode.html-book-mode .html-book-viewport{flex:1 1 auto;min-height:0;overflow:hidden;overscroll-behavior:contain;overflow-anchor:none;touch-action:pan-y;scroll-behavior:auto}
+body.universal-html-mode.html-book-mode .reading-column{box-sizing:border-box;position:relative;width:var(--html-book-width,100%);height:var(--html-book-height,100%);max-width:none;min-height:0;max-height:none;margin:0;padding:20px var(--html-book-side,18px) 24px;column-count:1;column-width:auto;column-gap:calc(2 * var(--html-book-side,18px));column-fill:auto;overflow:visible}
+body.universal-html-mode.html-book-mode .reading-column::after{content:'';position:absolute;left:calc(var(--html-book-extent,100%) - 1px);top:0;width:1px;height:1px;pointer-events:none}
+body.universal-html-mode.html-book-mode .reading-column p{widows:2;orphans:2}
+body.universal-html-mode.html-book-mode .reading-column :is(h1,h2,h3,h4){break-after:avoid}
+body.universal-html-mode.html-book-mode .reading-column figure{break-inside:avoid;margin:.5em 0;max-width:100%}
+body.universal-html-mode.html-book-mode .reading-column img{max-width:100%;max-height:calc(var(--html-book-height,100dvh) - 150px);object-fit:contain}
+body.universal-html-mode.html-book-mode .reading-column :is(.imported-table,pre,.converted-formula){max-height:calc(var(--html-book-height,100dvh) - 70px);overflow:auto;break-inside:avoid;overscroll-behavior:contain}
+body.universal-html-mode.html-book-mode #chapterNavigation,body.universal-html-mode.html-book-mode .reading-progress-track{display:none!important}
+body.universal-html-mode.html-reader-immersive .unified-library{display:none!important}
+body.universal-html-mode.html-reader-immersive .unified-html-toolbar{display:none!important}
+body.universal-html-mode.html-reader-immersive.html-book-mode .unified-html-toolbar{display:flex!important;position:fixed;bottom:8px;top:auto;left:50%;transform:translateX(-50%);background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:0 6px;opacity:.65;min-height:32px}
+body.universal-html-mode.html-reader-immersive.html-book-mode .unified-html-toolbar>:not(.html-book-turns){display:none!important}
+body.universal-html-mode.html-reader-immersive.html-book-mode .reading-column{padding-bottom:60px}
+@media(max-width:480px){.html-book-turns{gap:0}#htmlBookCounter{font-size:9px}.html-book-turns button{min-width:25px;padding:3px 4px}.unified-html-toolbar{gap:2px;padding-inline:4px}.unified-html-toolbar>button,.unified-html-toolbar>details>summary{padding:5px;min-width:28px}}
+
+/* Override mobile's ID-specific reading width in paged mode. */
+body.universal-html-mode.html-book-mode #readingContent.reading-column{width:var(--html-book-width,100%);max-width:none;margin:0;padding-inline:var(--html-book-side,18px)}
+body.universal-html-mode.html-book-mode #htmlBookViewport{height:0;width:100%;min-width:0;flex:1 1 0}
+body.universal-html-mode.html-book-mode #readingContent.reading-column > *{max-width:100%}
+body.universal-html-mode.html-book-mode #htmlBookViewport[aria-busy="true"]{cursor:progress}
+
+/* Page counter changes must not resize the reading viewport. */
+body.universal-html-mode.html-book-mode .unified-html-toolbar{flex:0 0 auto;flex-wrap:nowrap}
+
+/* The app frame becomes a column flex container in book mode. Its legacy
+   .layout auto inline margins otherwise make the cross-axis width depend on
+   the very text columns we are measuring, instead of on the viewport. */
+body.universal-html-mode.html-book-mode .layout{width:100%;max-width:none;min-width:0;margin:0;flex:1 1 0;height:0;overflow:hidden}
+body.universal-html-mode.html-book-mode .reader-main{flex:1 1 0;width:0;min-width:0;padding:0;transition:none}
+body.universal-html-mode.html-book-mode #readingContent.reading-column{transition:none}

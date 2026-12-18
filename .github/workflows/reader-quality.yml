@@ -19,7 +19,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run build:imports
       - run: npm run check
-      - run: node --test tests/document_engine_test.mjs tests/reading_navigation_test.mjs tests/document_quality_test.mjs tests/document_formatting_test.mjs tests/book_pagination_test.mjs tests/import_model_test.mjs tests/sync_model_test.mjs tests/docling_import_test.mjs tests/epub_archive_test.mjs tests/reader_performance_test.mjs tests/pdf_reader_smoke_test.mjs
+      - run: node --test tests/document_engine_test.mjs tests/reading_navigation_test.mjs tests/document_quality_test.mjs tests/document_formatting_test.mjs tests/book_pagination_test.mjs tests/import_model_test.mjs tests/sync_model_test.mjs tests/docling_import_test.mjs tests/epub_archive_test.mjs tests/reader_performance_test.mjs tests/text_pagination_test.mjs tests/pdf_reader_smoke_test.mjs
       - run: npm run benchmark:pdf
       - uses: actions/upload-artifact@v4
         if: always()
