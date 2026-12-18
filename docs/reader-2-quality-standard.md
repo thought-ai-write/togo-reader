@@ -187,3 +187,23 @@ G2 was merged into main at `506fa4a7d2ae9c29dd22687dea5b8b985dfb7e5a`. Its final
 A Git-blob-verified copy of all 103 tracked files from the merged baseline was run under native Node/Python: 209/220 Node checks passed and 11 failed; 5/5 Python checks passed; syntax checks passed. Eight legacy failures were stale offline shell v24 assertions; two were assertions against old Discover wording and the old three-argument extraction call; one exposed duplicate test files under the deployable Netlify functions directory. This batch centralizes the exact current shell revision (v44) in a test helper, additionally requiring old-cache eviction to be restricted to shell caches; updates Discover and shared Technical extraction assertions without removing feature checks; removes duplicate deploy-directory tests after verifying the canonical tests cover the same cases and additional PDF.js size-limit coverage. The actual application and its storage keys are unchanged.
 
 After cleanup, the complete local `npm test` passed: 220/220 Node and 5/5 Python tests. `npm run check` passed. The Reader quality workflow now runs all of `npm test`, not only its prior 147-test subset, before the synthetic PDF benchmark. The browser workflow retains the integrated reader test and adds the previously separate browser interaction suite. Older browser fixtures prefer the CI-installed Playwright Chromium, retaining a local system-browser fallback. Local browser execution is unavailable; verify actual CI results before merging. No published-document accuracy claims, account provisioning, or production readiness claim yet.
+
+## Batch G3.2A — published PDF evidence, first seed
+
+Six distinct published PDFs (9 visually inspected physical pages; original
+publisher bytes pinned in `benchmarks/published/seed-manifest.json`) were
+downloaded and processed with PDF.js 6.4.299. The separately reproducible
+exploratory probe is deliberately **not** the strict human-reviewed benchmark.
+See [the seed report, provenance, limitations and rerun instructions](../benchmarks/published/README.md).
+The initial single-column Federal Reserve speech page revealed page-folio
+concatenation: one character and two word errors (99.942% / 99.222%). Isolating
+margin folios corrected all three errors on the same provisional transcription,
+with 6 exactly matched source blocks and F1 1.0. The change retains the page
+label and original item indices; no stored data migration. Offline shell v45
+delivers the corrected engine. Two narrow engine regressions cover the header
+and footer. Eight other selected pages defer at the text-engine layer; this
+is not evidence of rendered reader artwork preservation. The rotated NIST
+margin notice is an identified prose coverage problem. Full human-reviewed
+corpus (30 PDFs, 5/category), side-by-side source/reader checks, reading order,
+OCR accuracy and real-document Docling comparisons remain open. Supabase is
+still deferred.

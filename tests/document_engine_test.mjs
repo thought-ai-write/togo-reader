@@ -66,3 +66,15 @@ test('a caption between two nearby figures remains unassigned when ambiguous',()
   assert.equal(result.sourceRequired,false);
   assert.equal(result.figures.every(x=>x.captionIndex===null),true);
 });
+
+// Published Federal Reserve speech, PDF page 22: a dashed running folio
+// must not join its trailing dash to the next body word.
+test('margin folio is isolated from the following paragraph',()=>{
+  const r=page(item('- 21 -',290,750,32),item('before understanding the question',72,730,220),item('the rest of the sentence',72,710,200),item('another line of prose.',72,690,190));
+  assert.deepEqual(r.blocks.map(b=>b.text),['- 21 -','before understanding the question the rest of the sentence another line of prose.']);
+});
+test('numeric footer is isolated without discarding source text',()=>{
+  const r=page(item('The paragraph continues',72,100,190),item('to the end of the page',72,87,185),item('42',290,74,12));
+  assert.deepEqual(r.blocks.map(b=>b.text),['The paragraph continues to the end of the page','42']);
+  assert.deepEqual(r.blocks[1].source.itemIndices,[2]);
+});

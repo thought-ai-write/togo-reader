@@ -9,3 +9,9 @@ node_modules/
 public/vendor/imports/
 
 benchmarks/generated/
+
+# Published sources and local benchmark output: metadata/references only in Git.
+benchmarks/published/local/
+benchmarks/published/manifest.json
+benchmarks/published/published-report.json
+benchmarks/published/probe-report.json

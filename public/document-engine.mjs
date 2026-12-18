@@ -54,6 +54,9 @@ function buildProsePage(content,width=612,height=792){
   const gaps=joined.slice(1).map((l,i)=>joined[i].y-l.y).filter(g=>g>bodySize*.55&&g<bodySize*2.5);
   const leading=median(gaps)||bodySize*1.3;
   const isHeading=l=>l.size>=bodySize*1.22&&l.text.length<150;
+  // Page markers at the physical margin are independent of body prose. A
+  // dashed folio must never be interpreted as a word split at a line break.
+  const isFolio=l=>!!l&&(l.y>=height*.88||l.y<=height*.12)&&/^(?:[-–—]\s*)?\d{1,5}(?:\s*[-–—])?$/u.test(l.text);
   const blocks=[];
   let block=null, prev=null;
   for(const line of joined){
@@ -61,7 +64,7 @@ function buildProsePage(content,width=612,height=792){
     const gap=prev?prev.y-line.y:0;
     const indent=line.x>baseline+Math.max(8,bodySize*.8)&&prev&&prev.x<=baseline+bodySize*.5;
     const shortEnd=prev&&prev.right<typicalRight-bodySize*2.8&&/[.!?…][”’"')\]]*$/u.test(prev.text);
-    const newBlock=!block||kind!=='paragraph'||block.kind==='heading'||(block.kind==='caption' && (line.size>prev.size*1.13 || shortEnd))||(gap>leading*1.65)||indent||shortEnd;
+    const newBlock=!block||isFolio(line)||isFolio(prev)||kind!=='paragraph'||block.kind==='heading'||(block.kind==='caption' && (line.size>prev.size*1.13 || shortEnd))||(gap>leading*1.65)||indent||shortEnd;
     if(newBlock){block={kind,text:line.text,source:{top:line.y,bottom:line.y,left:line.x,right:line.right,fontSize:line.size,itemIndices:line.indices.slice()}};blocks.push(block)}
     else{block.text=joinWrappedLine(block.text,line.text);block.source.bottom=line.y;block.source.left=Math.min(block.source.left,line.x);block.source.right=Math.max(block.source.right,line.right);block.source.fontSize=Math.max(block.source.fontSize,line.size);block.source.itemIndices.push(...line.indices)}
     prev=line;

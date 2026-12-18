@@ -1,0 +1,173 @@
+[
+  {
+    "id": "alice",
+    "title": "Alice’s Adventures in Wonderland and Through the Looking-Glass (Macmillan, 1921)",
+    "category": "scans",
+    "sourceUrl": "https://www.loc.gov/item/21027480/",
+    "downloadUrl": "https://tile.loc.gov/storage-services/public/gdcmassbookdig/alicesadventures00carr_23/alicesadventures00carr_23.pdf",
+    "license": "Public domain historical edition; credit Library of Congress.",
+    "rightsUrl": "https://www.loc.gov/resource/gdcmassbookdig.alicesadventures00carr_23/",
+    "file": "local/alice.pdf",
+    "sha256": "e36eb2dae9b5bdc3ab8f12479d0a135e89e67cb085791d03e4b0d6659b011ab3",
+    "bytes": 82572145,
+    "pageCount": 462,
+    "pages": [
+      {
+        "page": 25,
+        "expected": "source",
+        "inventory": [
+          "White Rabbit engraving above chapter heading",
+          "Drop cap and opening paragraph"
+        ],
+        "review": "model-visual"
+      },
+      {
+        "page": 26,
+        "expected": "source",
+        "reference": "references/alice-p26.txt",
+        "referenceReviewed": false,
+        "inventory": [
+          "OCR-backed scanned text; running head, three body paragraphs"
+        ],
+        "review": "model-visual"
+      }
+    ]
+  },
+  {
+    "id": "atlas-map",
+    "title": "Census Atlas of the United States (2007), Population Distribution",
+    "category": "illustrated-nonfiction",
+    "sourceUrl": "https://www.census.gov/library/publications/2007/dec/censr-29.html",
+    "downloadUrl": "https://www.census.gov/content/dam/Census/library/publications/2007/dec/2_population-distribution.pdf",
+    "license": "US federal government publication; credit U.S. Census Bureau; retain source credits.",
+    "rightsUrl": "https://www.census.gov/library/publications/2007/dec/censr-29.html",
+    "file": "local/atlas-map.pdf",
+    "sha256": "9f2c350211960b7b964b4b30b96294f3cda7846acab4b7c76aaac96c1283d30f",
+    "bytes": 16561868,
+    "pageCount": 20,
+    "pages": [
+      {
+        "page": 3,
+        "expected": "source",
+        "inventory": [
+          "Three US population maps with legends and Alaska/Hawaii insets",
+          "Stacked bar chart with decade labels and legend",
+          "Three columns of narrative"
+        ],
+        "review": "model-visual"
+      }
+    ]
+  },
+  {
+    "id": "nist",
+    "title": "An Introduction to Information Security (NIST SP 800-12 Rev. 1, 2017)",
+    "category": "encoding-complexity",
+    "sourceUrl": "https://csrc.nist.gov/pubs/sp/800/12/r1/final",
+    "downloadUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-12r1.pdf",
+    "license": "US government-authored technical series publication; credit NIST, US Department of Commerce.",
+    "rightsUrl": "https://www.nist.gov/open/license",
+    "file": "local/nist.pdf",
+    "sha256": "1baa0b89fc554c15b465b6a974be0a63b08124bf5d5987d34e0965fbafea4a2e",
+    "bytes": 1339030,
+    "pageCount": 101,
+    "pages": [
+      {
+        "page": 4,
+        "expected": "prose",
+        "inventory": [
+          "Single-column body, three headings, running header/footer, rotated availability watermark"
+        ],
+        "review": "model-visual"
+      },
+      {
+        "page": 16,
+        "expected": "complex",
+        "inventory": [
+          "Two bullet entries with links and italic titles, rotated watermark"
+        ],
+        "review": "model-visual"
+      }
+    ]
+  },
+  {
+    "id": "income",
+    "title": "Income in the United States: 2022 (P60-279, 2023)",
+    "category": "economics-charts",
+    "sourceUrl": "https://www.census.gov/library/publications/2023/demo/p60-279.html",
+    "downloadUrl": "https://www.census.gov/content/dam/Census/library/publications/2023/demo/p60-279.pdf",
+    "license": "US federal government report; credit U.S. Census Bureau; retain source credits.",
+    "rightsUrl": "https://www.census.gov/library/publications/2023/demo/p60-279.html",
+    "file": "local/income.pdf",
+    "sha256": "ce921ae1c54b000b3c1defbe52762a5358b9b597a6cd01aee5b84671fab598c5",
+    "bytes": 2499195,
+    "pageCount": 62,
+    "pages": [
+      {
+        "page": 9,
+        "expected": "complex",
+        "inventory": [
+          "Figure 1: median income dot plot and percent-change bars",
+          "Category labels, values, significance legend, footnotes",
+          "Three text columns below"
+        ],
+        "review": "model-visual"
+      }
+    ]
+  },
+  {
+    "id": "fed",
+    "title": "Monetary Policy Report (March 1, 2024)",
+    "category": "technical-multicolumn",
+    "sourceUrl": "https://www.federalreserve.gov/monetarypolicy/publications/mpr_default.htm",
+    "downloadUrl": "https://www.federalreserve.gov/publications/files/20240301_mprfullreport.pdf",
+    "license": "US Board of Governors official report to Congress; credit Federal Reserve Board; retain credits.",
+    "rightsUrl": "https://www.federalreserve.gov/disclaimer.htm",
+    "file": "local/fed.pdf",
+    "sha256": "ed7f51545db1e56206ffbebfc42f3be4113d6c3c0a08bd53a9d1bee3a8a7678e",
+    "bytes": 5203958,
+    "pageCount": 71,
+    "pages": [
+      {
+        "page": 34,
+        "expected": "complex",
+        "inventory": [
+          "Two columns of text within blue horizontal rules; continuation crosses columns"
+        ],
+        "review": "model-visual"
+      },
+      {
+        "page": 43,
+        "expected": "complex",
+        "inventory": [
+          "Two columns, cross-column paragraph continuation, page header"
+        ],
+        "review": "model-visual"
+      }
+    ]
+  },
+  {
+    "id": "speech",
+    "title": "Building a Community Banking Framework for the Future (October 2, 2024)",
+    "category": "prose",
+    "sourceUrl": "https://www.federalreserve.gov/newsevents/speech/bowman20241002a.htm",
+    "downloadUrl": "https://www.federalreserve.gov/newsevents/speech/files/bowman20241002a.pdf",
+    "license": "Official government speech by Federal Reserve Board member; credit Federal Reserve Board.",
+    "rightsUrl": "https://www.federalreserve.gov/disclaimer.htm",
+    "file": "local/speech.pdf",
+    "sha256": "201c9cdec5a66acc65f29839b156d3b030d8c4a086cc87fe0c35ab8733c53c07",
+    "bytes": 206822,
+    "pageCount": 22,
+    "pages": [
+      {
+        "page": 22,
+        "expected": "prose",
+        "reference": "references/speech-p22.txt",
+        "referenceReviewed": false,
+        "inventory": [
+          "Single-column prose, page number, heading, four body paragraphs"
+        ],
+        "review": "model-visual"
+      }
+    ]
+  }
+]
