@@ -1124,6 +1124,7 @@ body.pdf-mode .reader-first-toolbar .pdf-page-total strong { color:inherit; }
 /* Document engine v5: quiet source anchors, readable measure and list indentation. */
 .pdf-reflow-content { width:min(100%, calc(var(--pdf-reflow-width,720px) + 0px)); }
 .pdf-reflow-list-item { padding-inline-start:1.25em; text-indent:-1em; }
+.pdf-reflow-margin-note { font-size:.82em; line-height:1.5; color:var(--pdf-reflow-muted); text-indent:0; overflow-wrap:anywhere; }
 .pdf-reflow-paragraph { font-variant-ligatures:common-ligatures; overflow-wrap:anywhere; }
 .pdf-inline-page-ref { opacity:0; }
 .pdf-reflow-paragraph:hover .pdf-inline-page-ref,.pdf-inline-page-ref:focus-visible { opacity:.75; }

@@ -77,7 +77,9 @@
         "inventory": [
           "Single-column body, three headings, running header/footer, rotated availability watermark"
         ],
-        "review": "model-visual"
+        "review": "model-visual",
+        "reference": "references/nist-p4.txt",
+        "referenceReviewed": false
       },
       {
         "page": 16,

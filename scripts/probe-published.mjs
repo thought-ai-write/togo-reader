@@ -3,7 +3,7 @@ import {readFile,writeFile,realpath,stat} from 'node:fs/promises';
 import {resolve,dirname,relative,isAbsolute,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import {getDocument,OPS,version} from 'pdfjs-dist/legacy/build/pdf.mjs';
-import {buildProsePage} from '../public/document-engine.mjs';
+import {buildProsePage,inspectPageVisuals,planIllustratedPage} from '../public/document-engine.mjs';
 import {scoreText} from '../public/document-quality.mjs';
 
 const manifestPath=resolve(process.argv[2]||'benchmarks/published/seed-manifest.json');
@@ -48,11 +48,20 @@ for(const e of manifest){
         const result=buildProsePage(content,v.width,v.height);
         row.status=result.status;row.reason=result.reason||'';
         row.textItems=content.items.filter(x=>x.str?.trim()).length;
-        const ops=(await page.getOperatorList()).fnArray;
+        const list=await page.getOperatorList(), ops=list.fnArray;
         row.imageOperators=ops.filter(x=>[OPS.paintImageXObject,OPS.paintInlineImageXObject,OPS.paintImageMaskXObject].includes(x)).length;
         row.pathOperators=ops.filter(x=>x===OPS.constructPath).length;
         const blocks=result.blocks?.map(b=>b.text)||[];
         row.blocks=blocks.length;
+        const visual=inspectPageVisuals(list,OPS,v,result.marginNote);
+        const plan=planIllustratedPage(blocks,result.blocks?.map(b=>b.kind),result.blocks?.map(b=>b.source),visual.regions,v.height);
+        row.paintedVectors=visual.vectorPaints;
+        row.decorativeMarginShapes=visual.decorationCount||0;
+        row.detectedRegions=visual.regions.length;
+        row.artworkFallback=visual.unsupportedArtwork||plan.sourceRequired||(visual.vectorPaints>=35&&!visual.regions.length);
+        row.sharedEngineRoute=result.status==='prose'&&!row.artworkFallback?'reflow-candidate':'original-fallback';
+        row.marginNotes=result.marginNote?1:0;
+        // This is shared engine evidence, not a browser/legacy-layout verdict.
         if(label.expected==='prose')row.observation=result.status==='prose'?'prose-candidate':'unexpected-text-engine-fallback';
         else if(label.expected==='source')row.observation=result.status==='prose'?'requires-artwork-routing-check':'text-engine-fallback';
         else row.observation='requires-layout-and-artwork-review';
@@ -72,8 +81,8 @@ for(const e of manifest){
     }
   }finally{await task.destroy();}
 }
-const report={scope:'Exploratory published PDF text-engine probe; no human-approved ground truth or rendered reader fidelity verdict',pdfjsVersion:version,documents:manifest.length,pages:rows.length,provisionalScored:rows.filter(r=>r.metrics).length,humanReviewed:0,results:rows};
+const report={scope:'Exploratory published PDF text and artwork-engine probe; no human-approved ground truth or rendered reader fidelity verdict',pdfjsVersion:version,documents:manifest.length,pages:rows.length,provisionalScored:rows.filter(r=>r.metrics).length,humanReviewed:0,results:rows};
 await writeFile(resolve(root,'probe-report.json'),JSON.stringify(report,null,2)+'\n');
-console.table(rows.map(r=>({id:r.id,page:r.page,expected:r.expected,status:r.status,observation:r.observation,images:r.imageOperators,paths:r.pathOperators,blocks:r.blocks,charAccuracy:r.metrics?.characterAccuracy,wordAccuracy:r.metrics?.wordAccuracy,paragraphF1:r.paragraphF1,error:r.error})));
+console.table(rows.map(r=>({id:r.id,page:r.page,expected:r.expected,status:r.status,observation:r.observation,images:r.imageOperators,paths:r.pathOperators,painted:r.paintedVectors,route:r.sharedEngineRoute,notes:r.marginNotes,blocks:r.blocks,charAccuracy:r.metrics?.characterAccuracy,wordAccuracy:r.metrics?.wordAccuracy,paragraphF1:r.paragraphF1,error:r.error})));
 console.log(JSON.stringify({documents:report.documents,pages:report.pages,provisionalScored:report.provisionalScored,humanReviewed:0}));
 if(rows.some(r=>r.error))process.exitCode=1;

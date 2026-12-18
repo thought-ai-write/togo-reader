@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildProsePage, joinWrappedLine, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions} from '../public/document-engine.mjs';
+import {buildProsePage, joinWrappedLine, canJoinSourceBlocks, planIllustratedPage, clusterVectorRegions, inspectPageVisuals, usableCachedPdfPage} from '../public/document-engine.mjs';
 const item=(str,x,y,width=100,size=10)=>({str,width,transform:[size,0,0,size,x,y],dir:'ltr'});
 const page=(...items)=>buildProsePage({items});
 test('explicit whitespace is not lost at PDF text item boundaries',()=>assert.equal(page(item('The ',50,700,20),item('book',70,700,20)).blocks[0].text,'The book'));
@@ -77,4 +77,57 @@ test('numeric footer is isolated without discarding source text',()=>{
   const r=page(item('The paragraph continues',72,100,190),item('to the end of the page',72,87,185),item('42',290,74,12));
   assert.deepEqual(r.blocks.map(b=>b.text),['The paragraph continues to the end of the page','42']);
   assert.deepEqual(r.blocks[1].source.itemIndices,[2]);
+});
+
+
+const noteItem=(x=18)=>({str:'This publication is available free of charge from the publisher at https://example.org',width:350,height:9,transform:[0,-9,9,0,x,565],dir:'ltr'});
+const bodyItems=Array.from({length:9},(_,i)=>item('Line '+i+' of ordinary horizontal prose.',72,720-i*16,220,12));
+test('a single detached vertical margin note is retained with its original item index',()=>{
+  const result=page(...bodyItems,noteItem());
+  assert.equal(result.status,'prose');assert.equal(result.blocks.at(-1).kind,'margin-note');
+  assert.equal(result.blocks.at(-1).text,noteItem().str);
+  assert.deepEqual(result.blocks.at(-1).source.itemIndices,[9]);
+  assert.equal(result.marginNote.side,'left');
+});
+test('rotated labels in the body, ambiguous multiple notes and vertical scripts remain source-deferred',()=>{
+  assert.equal(page(...bodyItems,noteItem(200)).status,'legacy');
+  assert.equal(page(...bodyItems,noteItem(),noteItem(30)).status,'legacy');
+  assert.equal(page(...bodyItems,{...noteItem(),dir:'ttb'}).status,'legacy');
+});
+test('an isolated margin note is never joined to adjacent page prose',()=>{
+  assert.equal(canJoinSourceBlocks({layout:'prose',paragraphs:[noteItem().str],paragraphKinds:['margin-note']},{layout:'prose',paragraphs:['another body paragraph begins.']}),false);
+});
+const ops={constructPath:1,endPath:2,fill:3,stroke:4,eoFill:5,save:6,restore:7,transform:8,beginMarkedContentProps:9,endMarkedContent:10,setFillRGBColor:11,setStrokeRGBColor:12,setLineWidth:13,paintImageXObject:14,shadingFill:15};
+const viewport={width:612,height:792,convertToViewportPoint:(x,y)=>[x,792-y]};
+const inspect=(instructions,note=null)=>inspectPageVisuals({fnArray:instructions.map(x=>x[0]),argsArray:instructions.map(x=>x[1]||[])},ops,viewport,note);
+const rectangle=(x,y,w,h)=>[[0,x,y,1,x+w,y,1,x+w,y+h,1,x,y+h,4]];
+test('158 non-painting clip paths do not trigger visual fallback',()=>{
+  const result=inspect(Array.from({length:158},()=>[ops.constructPath,[ops.endPath,rectangle(0,0,612,792),[0,0,612,792]]]));
+  assert.equal(result.vectorPaints,0);assert.equal(result.unsupportedArtwork,false);assert.deepEqual(result.regions,[]);
+});
+test('an unbounded or unknown actual paint instruction forces original fallback',()=>{
+  assert.ok(inspect([[ops.constructPath,[ops.stroke,[],null]]]).unsupportedArtwork);
+  assert.ok(inspect([[ops.constructPath,[999,[],[0,0,10,20]]]]).unsupportedArtwork);
+  assert.ok(inspect([[ops.shadingFill]]).unsupportedArtwork);
+});
+test('detached note decoration is ignored only on an otherwise art-free page',()=>{
+  const note=page(...bodyItems,noteItem()).marginNote;
+  const instructions=[[ops.setFillRGBColor,['#ffffff']],[ops.beginMarkedContentProps,['Artifact']],[ops.constructPath,[ops.fill,rectangle(0,170,34,430),[0,170,34,600]]],[ops.endMarkedContent],[ops.setStrokeRGBColor,['#d9d9d9']],[ops.setLineWidth,[.75]],[ops.constructPath,[ops.stroke,[[0,36,70,1,36,720]],[36,70,36,720]]]];
+  const plain=inspect(instructions,note);
+  assert.equal(plain.vectorPaints,0);assert.equal(plain.decorationCount,2);assert.equal(plain.unsupportedArtwork,false);
+  const noNote=inspect(instructions);assert.equal(noNote.decorationCount,0);assert.ok(noNote.unsupportedArtwork);
+  const actualArt=inspect([...instructions,[ops.setFillRGBColor,['#000000']],[ops.constructPath,[ops.fill,rectangle(100,100,150,200),[100,100,250,300]]]],note);
+  assert.equal(actualArt.decorationCount,0);assert.ok(actualArt.unsupportedArtwork);
+});
+test('painted chart paths remain visible artwork even among clip paths',()=>{
+  const result=inspect([...Array.from({length:50},()=>[ops.constructPath,[ops.endPath,[],[0,0,612,792]]]),...Array.from({length:6},(_,i)=>[ops.constructPath,[ops.fill,[],[80+i*25,300,110+i*25,390]]])]);
+  assert.equal(result.vectorPaints,6);assert.equal(result.regions.length,1);
+});
+test('cache upgrade regenerates only obsolete unanchored non-OCR extraction',()=>{
+  const plain={page:1,paragraphs:['old text']};
+  assert.equal(usableCachedPdfPage(plain,9,new Set()),false);
+  assert.equal(usableCachedPdfPage(plain,10,new Set()),true);
+  assert.equal(usableCachedPdfPage(plain,9,new Set([1])),true);
+  assert.equal(usableCachedPdfPage({...plain,ocr:true},9,new Set()),true);
+  assert.equal(usableCachedPdfPage({...plain,pending:true},10,new Set([1])),false);
 });

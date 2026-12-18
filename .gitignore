@@ -15,3 +15,5 @@ benchmarks/published/local/
 benchmarks/published/manifest.json
 benchmarks/published/published-report.json
 benchmarks/published/probe-report.json
+
+benchmarks/published/browser-probe-report.json

@@ -24,7 +24,8 @@ test('Technical PDF view has source and reconstructed panes with explicit fallba
   assert.match(reader, /async function renderTechnicalPage\(pageNumber\)/);
   const technical = reader.slice(reader.indexOf('async function renderTechnicalPage(pageNumber)'), reader.indexOf('async function extractPageText(pageNumber)'));
   assert.match(technical, /const block = await extractPageText\(pageNo\)/, 'technical comparison must use the shared page extractor');
-  assert.match(reader, /extractParagraphs\(content, viewport\.width, viewport\.height, !hasAnchors\)/, 'existing annotation offsets must not be reconstructed');
+  assert.match(reader, /extractParagraphs\(layoutContent, viewport\.width, viewport\.height, !hasAnchors\)/, 'existing annotation offsets must not be reconstructed');
+  assert.match(reader, /const structured = !hasAnchors \? buildProsePage/, 'annotated pages retain legacy offsets');
   assert.match(reader, /technicalForcePages/);
   assert.match(reader, /Original page shown: \$\{analysis\.percent\}% reconstruction confidence/);
   assert.match(reader, /updateViewMode\('single'\)/);

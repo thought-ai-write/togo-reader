@@ -207,3 +207,43 @@ margin notice is an identified prose coverage problem. Full human-reviewed
 corpus (30 PDFs, 5/category), side-by-side source/reader checks, reading order,
 OCR accuracy and real-document Docling comparisons remain open. Supabase is
 still deferred.
+
+## Batch G3.2B — artwork-aware reflow on published pages
+
+A real speech PDF exposed 158 non-painting clipping path instructions previously
+counted as artwork, producing an unnecessary fallback despite correct text.
+The actual shared page-operator inspector distinguishes paint from clipping;
+unknown or unbounded paint remains conservative. An isolated small vertical
+margin notice can become a separately readable text block with its source item
+index retained, only where the horizontal body is clear of the note. Narrow
+publisher-marked white margin rectangles and a pale thin note rule can be
+treated as decorative only if no additional artwork is present. Charts,
+multi-column pages, image-only pages and other ambiguous graphics still route
+to original. The local updated shared-engine test found two safe prose
+candidates and seven original-layout routes on the nine seed pages.
+The NIST and speech provisional references both score 100% character/word and
+paragraph-boundary F1 1.0; neither is human-certified.
+
+PDF text cache schema 10 lazily regenerates old unannotated non-OCR pages across
+reading, search and Discover; existing annotation/OCR extraction is retained,
+as are the PDF files and stored reading anchors. Offline shell v46 includes the
+change. Existing reading-anchor/browser regressions remain required.
+A new end-to-end published PDF workflow tests 9 desktop and 4 mobile cases,
+including actual reconstructed body blocks and full original-page canvas pixel
+comparison (same renderer, not independent visual ground truth). See the
+[updated published benchmark](../benchmarks/published/README.md).
+The full 30-publication human-reviewed corpus, OCR, complex order recovery and
+real-document Docling comparisons remain G3.2C.
+
+First published browser attempt (50240675894): both Alice pages and atlas page
+3 had identical sampled full-source pixels at desktop dimensions. It stopped
+on a detached element while scrolling after the reader's lazy DOM replacement.
+The test now queries fresh DOM state in an atomic browser poll before checking
+the same content and pixel invariants. No fidelity assertion was relaxed.
+
+Second attempt (50240937387) reproduced the first three full-source checks but
+the test waited on a non-existent visible box for a flowing prose wrapper.
+Prose intentionally uses CSS `display: contents`. The test now checks the
+visible first paragraph (the reader's own navigation anchor), and scrolls a
+pending section if needed to trigger lazy extraction. Pixel and text
+acceptance criteria remain unchanged.
