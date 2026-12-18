@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertCurrentShellCache } from './release-contract.mjs';
 import { readFile, stat } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
@@ -71,6 +72,6 @@ test('Bundled ambient loop is a small valid MP3 and is cached only after use', a
 
 test('Release metadata is 1.16.0 and updates the app-shell cache', () => {
   assert.equal(JSON.parse(pkg).version, '1.16.0');
-  assert.match(sw, /folio-shell-v24/);
+  assertCurrentShellCache(sw);
   assert.equal(JSON.parse(manifest).theme_color, '#f0f3ee');
 });

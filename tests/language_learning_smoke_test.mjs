@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertCurrentShellCache } from './release-contract.mjs';
 import { readFile } from 'node:fs/promises';
 
 const [html, app, pdf, language, css, sw, server] = await Promise.all([
@@ -51,7 +52,7 @@ test('PWA includes valid prompt shell, device instructions, install events, and 
   assert.match(pwa, /appinstalled/);
   assert.match(pwa, /Add to Home Screen/);
   assert.match(pwa, /Install this site as an app/);
-  assert.match(sw, /folio-shell-v24/);
+  assertCurrentShellCache(sw);
   assert.match(sw, /'\/language-learning\.js'/);
   assert.match(sw, /'\/pwa\.js'/);
   assert.match(sw, /'\/icons\/folio-512-maskable\.png'/);

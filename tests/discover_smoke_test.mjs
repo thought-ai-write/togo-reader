@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertCurrentShellCache } from './release-contract.mjs';
 import { readFile } from 'node:fs/promises';
 
 const [html, app, reader, css, sw, pkg, roadmap] = await Promise.all([
@@ -41,7 +42,7 @@ test('Discovery navigation preserves a return point for HTML and PDF documents',
 });
 
 test('PDF Discover has outline and skim view with original-page navigation', () => {
-  assert.match(html, /data-pdf-panel="discover">Discover/);
+  assert.match(html, /<button[^>]*data-pdf-panel="discover"[^>]*>Contents and discovery<\/button>/);
   assert.match(reader, /data-pdf-discover-tab="outline"/);
   assert.match(reader, /data-pdf-discover-tab="skim"/);
   assert.match(reader, /function renderPdfDiscoverPanelContent\(\)/);
@@ -78,6 +79,6 @@ test('Discovery styling supports responsive skim cards and visible, accessible n
 
 test('release metadata and offline shell were bumped for discovery assets', () => {
   assert.equal(JSON.parse(pkg).version, '1.16.0');
-  assert.match(sw, /folio-shell-v24/);
+  assertCurrentShellCache(sw);
   assert.match(roadmap, /Skim & Discover/);
 });

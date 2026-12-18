@@ -22,7 +22,9 @@ test('Technical PDF view has source and reconstructed panes with explicit fallba
   assert.match(html, /option value="technical">Technical compare/);
   for (const id of ['pdfTechnicalLayout','pdfTechnicalCanvas','pdfTechnicalTextPane','pdfTechnicalConfidence','pdfTechnicalFallbackBanner','pdfTechnicalOriginalOnly','pdfTechnicalTryText']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(reader, /async function renderTechnicalPage\(pageNumber\)/);
-  assert.match(reader, /extractParagraphs\(content, viewport\.width, viewport\.height\)/);
+  const technical = reader.slice(reader.indexOf('async function renderTechnicalPage(pageNumber)'), reader.indexOf('async function extractPageText(pageNumber)'));
+  assert.match(technical, /const block = await extractPageText\(pageNo\)/, 'technical comparison must use the shared page extractor');
+  assert.match(reader, /extractParagraphs\(content, viewport\.width, viewport\.height, !hasAnchors\)/, 'existing annotation offsets must not be reconstructed');
   assert.match(reader, /technicalForcePages/);
   assert.match(reader, /Original page shown: \$\{analysis\.percent\}% reconstruction confidence/);
   assert.match(reader, /updateViewMode\('single'\)/);

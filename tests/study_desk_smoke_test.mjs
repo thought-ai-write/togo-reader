@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertCurrentShellCache } from './release-contract.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,7 +79,7 @@ test('Study Desk exposes grouping, filters, quote selection and mobile styling',
 });
 
 test('Service worker caches the desk assets and test/check scripts include it', () => {
-  assert.match(sw, /folio-shell-v24/);
+  assertCurrentShellCache(sw);
   assert.match(sw, /'\/study-desk\.js'/);
   assert.match(server, /\"\/study-desk\.js\"/);
   assert.match(packageJson.scripts.test, /tests\/study_desk_smoke_test\.mjs/);

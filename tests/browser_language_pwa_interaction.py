@@ -21,7 +21,7 @@ def main():
     executable = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
     with sync_playwright() as playwright:
         launch = {"headless": True, "args": ["--no-sandbox", "--disable-dev-shm-usage"]}
-        if executable:
+        if executable and not Path(playwright.chromium.executable_path).is_file():
             launch["executable_path"] = executable
         browser = playwright.chromium.launch(**launch)
         page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)

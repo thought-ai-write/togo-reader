@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertCurrentShellCache } from './release-contract.mjs';
 import { readFile, stat } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
@@ -29,7 +30,7 @@ test('install prompt is user-gesture driven and offers platform fallbacks', () =
 });
 
 test('new app shell assets are precached without precaching the heavy PDF engine', () => {
-  assert.match(sw, /folio-shell-v24/);
+  assertCurrentShellCache(sw);
   for (const asset of ['/language-learning.js','/pwa.js','/icons/folio-192.png','/site.webmanifest']) assert.ok(sw.includes(asset));
   const installBlock = sw.split("self.addEventListener('install'")[1]?.split("self.addEventListener('activate'")[0] || '';
   assert.doesNotMatch(installBlock, /pdf\.worker\.mjs/);

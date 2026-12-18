@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertCurrentShellCache } from './release-contract.mjs';
 import { readFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
@@ -42,5 +43,5 @@ test('Configured reader width is retained by responsive rules and no remote font
 
 test('Release metadata and offline shell cache reflect the 1.16.0 display changes', () => {
   assert.equal(JSON.parse(pkg).version, '1.16.0');
-  assert.match(sw, /folio-shell-v24/);
+  assertCurrentShellCache(sw);
 });
