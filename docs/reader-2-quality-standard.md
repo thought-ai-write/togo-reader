@@ -240,3 +240,10 @@ First published browser attempt (50240675894): both Alice pages and atlas page
 on a detached element while scrolling after the reader's lazy DOM replacement.
 The test now queries fresh DOM state in an atomic browser poll before checking
 the same content and pixel invariants. No fidelity assertion was relaxed.
+
+Second attempt (50240937387) reproduced the first three full-source checks but
+the test waited on a non-existent visible box for a flowing prose wrapper.
+Prose intentionally uses CSS `display: contents`. The test now checks the
+visible first paragraph (the reader's own navigation anchor), and scrolls a
+pending section if needed to trigger lazy extraction. Pixel and text
+acceptance criteria remain unchanged.

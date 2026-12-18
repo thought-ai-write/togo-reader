@@ -48,22 +48,26 @@ def verify_sources():
         assert path.stat().st_size == e["bytes"], e["id"]
 
 def target_section(page, number):
-    if int(page.locator("#pdfPageInput").input_value()) != number:
-        page.locator("#pdfPageInput").fill(str(number))
-        page.locator("#pdfPageInput").press("Enter")
+    page.locator("#pdfPageInput").fill(str(number))
+    page.locator("#pdfPageInput").press("Enter")
     section = page.locator(f'#pdfReflowContent .pdf-reflow-page[data-page="{number}"][data-rendered="true"]')
     # Lazy extraction can replace a section between locating it and scrolling
     # it. Poll fresh DOM state atomically; never keep a detached ElementHandle.
     page.wait_for_function("""number => {
         const viewport=document.querySelector('#pdfViewport');
-        const section=document.querySelector('#pdfReflowContent .pdf-reflow-page[data-page="'+number+'"][data-rendered="true"]');
+        const section=document.querySelector('#pdfReflowContent .pdf-reflow-page[data-page="'+number+'"]');
         if(!viewport||!section)return false;
-        const r=section.getBoundingClientRect(),v=viewport.getBoundingClientRect();
-        if(r.height>0&&r.bottom>v.top&&r.top<v.bottom)return true;
-        section.scrollIntoView({block:'start',behavior:'instant'});
+        // Rendered prose wrappers use display:contents; their visible
+        // descendant, not the zero-sized wrapper, is the reading anchor.
+        const anchor=section.dataset.flow==='prose'?section.querySelector('.pdf-reflow-paragraph'):section;
+        if(!anchor)return false;
+        const r=anchor.getBoundingClientRect(),v=viewport.getBoundingClientRect();
+        const within=r.height>0&&r.bottom>v.top&&r.top<v.bottom;
+        if(within&&section.dataset.rendered==='true')return true;
+        if(!within&&r.height>0)viewport.scrollTop+=r.top-v.top-12;
         return false;
     }""", arg=number)
-    section.wait_for(state="visible")
+    section.wait_for(state="attached")
     return section
 
 def verify_prose(section, id, number):
