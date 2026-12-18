@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertCurrentShellCache } from './release-contract.mjs';
 import { readFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
@@ -61,7 +62,7 @@ test('Prepared sentence records persist in IndexedDB with a size budget and safe
 
 test('Release assets and checks are updated for 1.16.0', () => {
   assert.equal(JSON.parse(pkg).version, '1.16.0');
-  assert.match(sw, /folio-shell-v24/);
+  assertCurrentShellCache(sw);
   assert.match(sw, /'\/language-learning\.js'/);
   assert.match(server, /"\/language-learning\.js"/);
   assert.match(css, /language-learning-modal>#languageReaderPane\{flex:1 1 auto;min-height:0\}/);
